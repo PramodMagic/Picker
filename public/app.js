@@ -258,7 +258,7 @@ async function openBin(name) {
 /* ================= Pick screen ================= */
 function startPick(d) {
   const order = d.lines.filter((l) => l.picked < l.qty && !l.short).map((l) => l.i);
-  S.P = { d, lines: d.lines, queue: null, order, binDone: !order.length, listDone: false, manual: false };
+  S.P = { d, lines: d.lines, queue: null, order, binDone: !order.length, listDone: false, manual: true, cam: false };
   S.view = "pick"; clearTimer(); render(); window.scrollTo(0, 0);
 }
 const curLine = () => S.P.lines[S.P.order[0]];
@@ -267,18 +267,17 @@ function viewPick() {
   const P = S.P, d = P.d;
   $app.innerHTML = `${topbar("Bin " + d.bin.name, true)}<main id="pickmain">
     <div class="muted" style="margin-bottom:8px">${esc(d.list.type)} · ${esc(d.list.warehouse)} · ${fmtDate(d.list.date)}</div>
-    <div id="scanwrap" class="scanbox" style="${P.binDone ? "display:none" : ""}"><div id="reader"></div><div class="scanhint" id="shint">Starting camera…</div></div>
+    <div id="scanwrap" class="scanbox" style="display:none"><div id="reader"></div><div class="scanhint" id="shint">Starting camera…</div></div>
     <div id="card"></div><div id="queue"></div></main>`;
   renderCard();
-  if (!P.binDone) startItemScanner();
 }
 
 function startItemScanner() {
   Scan.start("reader", (code) => onItemCode(code, "scan"))
     .then(() => { const h = document.getElementById("shint"); if (h) h.textContent = "Scan the product barcode"; })
     .catch((e) => {
-      const h = document.getElementById("shint"); if (h) h.textContent = "Camera did not start — enter the code manually below";
-      S.P.manual = true; renderCard();
+      const h = document.getElementById("shint"); if (h) h.textContent = "Camera did not start — type the code instead";
+      toast("Camera did not start. Type the code instead.", "bad"); act.stopcam();
     });
 }
 
@@ -296,7 +295,7 @@ function renderCard() {
   if (S.config.imagePattern || S.config.imageSite || L.link || S.config.googlePhotos) Photos.get(L.sku, L.name, L.link); // photo pehle se load
   const remaining = L.qty - L.picked;
   card.innerHTML = `<div class="card">
-    <div class="row"><span class="muted">Item ${doneN + 1} / ${total}</span><span class="muted" style="text-align:right">${P.order.length} left · tap any item below to pick it first</span></div>
+    <div class="row"><span class="muted">Item ${doneN + 1} / ${total}</span><span class="muted" style="text-align:right">${P.order.length} left · tap an item below to select it</span></div>
     <div class="bar" style="margin:6px 0 12px"><i style="width:${pct(doneN, total)}%"></i></div>
     <div class="row" style="align-items:flex-start"><div><div class="muted" style="font-size:12px">SKU (tap to see photo)</div>
       <div class="sku" id="skutext" data-act="photo">${esc(L.sku)}</div></div>
@@ -306,7 +305,8 @@ function renderCard() {
     <div class="qty">${remaining} <small>${L.picked ? `left (${L.picked}/${L.qty} done)` : "to pick"}</small></div>
     ${P.manual ? `<div class="row" style="margin-top:14px"><input id="mancode" placeholder="Type SKU / barcode" autocapitalize="characters" autocomplete="off" autocorrect="off"><button class="btn auto" data-act="manualgo">Check</button></div>` :
       `<button class="btn line block" style="margin-top:14px" data-act="showmanual">Cannot scan? Enter manually</button>`}
-    <div class="row" style="margin-top:10px"><button class="btn line sm" data-act="torch">🔦 Torch</button>
+    <button class="btn ghost block" style="margin-top:10px" data-act="${P.cam ? "stopcam" : "startcam"}">${P.cam ? "✖ Close camera" : "📷 Scan with camera"}</button>
+    <div class="row" style="margin-top:10px">${P.cam ? `<button class="btn line sm" data-act="torch">🔦 Torch</button>` : ""}
       ${P.order.length > 1 ? `<button class="btn line sm" data-act="skip">Skip (later)</button>` : ""}
       <button class="btn line sm" data-act="short" style="color:var(--bad)">Not found</button></div>
   </div>`;
@@ -320,21 +320,23 @@ function renderCard() {
 }
 
 function onItemCode(code, method) {
-  if (document.getElementById("confirmsheet")) return;
-  const P = S.P; if (!curLine()) return;
+  if (document.getElementById("confirmsheet") || document.getElementById("wrongsheet")) return;
+  const L = curLine(); if (!L) return;
   const c = norm(code);
-  // Bin ke kisi bhi pending item ko pehle uthaya ja sakta hai
-  const hit = P.order.find((i) => { const l = P.lines[i]; return c === norm(l.sku) || (l.barcode && c === norm(l.barcode)); });
-  if (hit !== undefined) {
-    if (P.order[0] !== hit) { P.order = [hit, ...P.order.filter((i) => i !== hit)]; renderCard(); }
+  if (c === norm(L.sku) || (L.barcode && c === norm(L.barcode))) {
     beep(true); buzz(60);
     Scan.pause();
     openConfirm(code, method);
   } else {
-    // Is bin ke kisi pending item se match nahi - kabhi accept nahi
-    beep(false); buzz([150, 70, 150]);
-    toast(`❌ Wrong product: ${code}\nNot a pending item in this bin`, "bad");
-    const m = document.getElementById("pickmain"); if (m) { m.classList.remove("flash-bad"); void m.offsetWidth; m.classList.add("flash-bad"); }
+    // Sirf chuna hua item hi accept hota hai - baaki sab par wrong popup
+    beep(false); buzz([150, 70, 150]); Scan.pause();
+    const bg = document.createElement("div");
+    bg.className = "sheet-bg"; bg.id = "wrongsheet";
+    bg.innerHTML = `<div class="sheet" style="text-align:center"><div class="big-ok">❌</div><h3 style="color:var(--bad)">Wrong product</h3>
+      <p class="muted" style="margin:6px 0">You scanned</p><div class="sku" style="user-select:none;font-size:20px">${esc(code)}</div>
+      <p class="muted" style="margin:10px 0 6px">Selected item</p><div class="sku" style="user-select:none;font-size:20px">${esc(L.sku)}</div>
+      <button class="btn bad block" style="margin-top:16px" data-act="closewrong">OK</button></div>`;
+    document.body.appendChild(bg);
   }
 }
 
@@ -574,6 +576,9 @@ function openPhoto() {
 
 const act = {
   noop() {},
+  startcam() { const P = S.P; P.cam = true; document.getElementById("scanwrap").style.display = ""; renderCard(); startItemScanner(); },
+  stopcam() { const P = S.P; if (!P) return; P.cam = false; Scan.stop(); const w = document.getElementById("scanwrap"); if (w) w.style.display = "none"; renderCard(); },
+  closewrong() { document.getElementById("wrongsheet").remove(); Scan.resume(1500); },
   selectline(el) { const i = parseInt(el.dataset.i, 10), P = S.P; P.order = [i, ...P.order.filter((x) => x !== i)]; renderCard(); window.scrollTo(0, 0); },
   photo() { openPhoto(); },
   closephoto() { const p = document.getElementById("photosheet"); if (p) p.remove(); },
