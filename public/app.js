@@ -293,10 +293,10 @@ function renderCard() {
     q.innerHTML = ""; return;
   }
   const L = curLine(), total = P.lines.length, doneN = total - P.order.length;
-  if (S.config.imageSite || L.link || S.config.googlePhotos) Photos.get(L.sku, L.name, L.link); // photo pehle se load
+  if (S.config.imagePattern || S.config.imageSite || L.link || S.config.googlePhotos) Photos.get(L.sku, L.name, L.link); // photo pehle se load
   const remaining = L.qty - L.picked;
   card.innerHTML = `<div class="card">
-    <div class="row"><span class="muted">Item ${doneN + 1} / ${total}</span><span class="muted" style="text-align:right">${P.order.length} left</span></div>
+    <div class="row"><span class="muted">Item ${doneN + 1} / ${total}</span><span class="muted" style="text-align:right">${P.order.length} left · tap any item below to pick it first</span></div>
     <div class="bar" style="margin:6px 0 12px"><i style="width:${pct(doneN, total)}%"></i></div>
     <div class="row" style="align-items:flex-start"><div><div class="muted" style="font-size:12px">SKU (tap to see photo)</div>
       <div class="sku" id="skutext" data-act="photo">${esc(L.sku)}</div></div>
@@ -312,7 +312,8 @@ function renderCard() {
   </div>`;
   q.innerHTML = `<h2>Items in this bin</h2><div class="queue card">${P.lines.map((l) => {
     const isDone = l.picked >= l.qty || l.short;
-    return `<div class="${isDone ? "d" : ""}"><span>${esc(l.sku)}${l.short ? " (short)" : ""}</span><span>${Math.min(l.picked, l.qty)}/${l.qty}</span></div>`;
+    const cur = !isDone && l.i === P.order[0];
+    return `<div class="${isDone ? "d" : ""}" ${isDone ? "" : `data-act="selectline" data-i="${l.i}" style="cursor:pointer"`}><span>${cur ? "▶ " : ""}${esc(l.sku)}${l.short ? " (short)" : ""}${l.name ? ` <span class="muted">· ${esc(l.name)}</span>` : ""}</span><span>${Math.min(l.picked, l.qty)}/${l.qty}</span></div>`;
   }).join("")}</div>`;
   const mc = document.getElementById("mancode");
   if (mc) mc.addEventListener("keydown", (e) => { if (e.key === "Enter") act.manualgo(); });
@@ -320,16 +321,19 @@ function renderCard() {
 
 function onItemCode(code, method) {
   if (document.getElementById("confirmsheet")) return;
-  const L = curLine(); if (!L) return;
+  const P = S.P; if (!curLine()) return;
   const c = norm(code);
-  if (c === norm(L.sku) || (L.barcode && c === norm(L.barcode))) {
+  // Bin ke kisi bhi pending item ko pehle uthaya ja sakta hai
+  const hit = P.order.find((i) => { const l = P.lines[i]; return c === norm(l.sku) || (l.barcode && c === norm(l.barcode)); });
+  if (hit !== undefined) {
+    if (P.order[0] !== hit) { P.order = [hit, ...P.order.filter((i) => i !== hit)]; renderCard(); }
     beep(true); buzz(60);
     Scan.pause();
     openConfirm(code, method);
   } else {
-    // Galat product - kabhi accept nahi
+    // Is bin ke kisi pending item se match nahi - kabhi accept nahi
     beep(false); buzz([150, 70, 150]);
-    toast(`❌ Wrong product: ${code}\nExpected: ${L.sku}`, "bad");
+    toast(`❌ Wrong product: ${code}\nNot a pending item in this bin`, "bad");
     const m = document.getElementById("pickmain"); if (m) { m.classList.remove("flash-bad"); void m.offsetWidth; m.classList.add("flash-bad"); }
   }
 }
@@ -485,6 +489,9 @@ function tabSettings() {
   document.getElementById("atab").innerHTML = `<div class="card"><h2>Settings</h2>
     <label>Warehouses (one per line)</label><textarea id="s_wh" rows="4" style="width:100%;padding:10px;border:1.5px solid var(--line);border-radius:11px;font:inherit">${esc(c.warehouses.join("\n"))}</textarea>
     <label>Pick list types (shown in the dropdown)</label><textarea id="s_ty" rows="4" style="width:100%;padding:10px;border:1.5px solid var(--line);border-radius:11px;font:inherit">${esc(c.types.join("\n"))}</textarea>
+    <label>Photo URL pattern (use {sku} where the SKU goes)</label>
+    <input id="s_pat" value="${esc(c.imagePattern || "")}">
+    <p class="muted">Fastest method. Example for your photos is already filled in. If a photo is not found there, the app searches the website below.</p>
     <label>Product photo website</label>
     <input id="s_site" placeholder="https://shopperr.in" value="${esc(c.imageSite || "")}">
     <p class="muted">When a picker taps a SKU, the app finds the product photo on this website and shows it inside the app. Leave empty to turn photos off.</p>
@@ -519,10 +526,29 @@ async function downloadReport(filter, nameHint) {
 
 /* ================= Actions (click delegation) ================= */
 /* ---- Product photo (shown inside the app, no new window) ---- */
+const loadImg = (url) => new Promise((ok) => { const i = new Image(); i.referrerPolicy = "no-referrer"; i.onload = () => ok(true); i.onerror = () => ok(false); i.src = url; });
 const Photos = { cache: {}, get(sku, name, link) {
   const k = norm(sku);
-  if (!this.cache[k]) this.cache[k] = api("image", { sku, name, link }).then((r) => r.url).catch(() => null);
+  if (!this.cache[k]) this.cache[k] = this.find(sku, name, link);
   return this.cache[k];
+},
+// Pehle seedha photo pattern (sabse tez), phir server se dhundho. Return: photos ki list
+async find(sku, name, link) {
+  const pat = S.config.imagePattern;
+  if (pat && !link) {
+    const urls = [];
+    const first = pat.replace(/\{sku\}/g, encodeURIComponent(sku));
+    if (await loadImg(first)) {
+      urls.push(first);
+      if (/_1_/.test(first)) {
+        const more = [2, 3, 4].map((n) => first.replace("_1_", "_" + n + "_"));
+        const ok = await Promise.all(more.map(loadImg));
+        more.forEach((u, i) => ok[i] && urls.push(u));
+      }
+      return urls;
+    }
+  }
+  try { const r = await api("image", { sku, name, link }); return r.url ? [r.url] : []; } catch (e) { return []; }
 } };
 function openPhoto() {
   const L = curLine(); if (!L) return;
@@ -532,18 +558,23 @@ function openPhoto() {
     <div id="photobox" class="center muted" style="min-height:160px">Loading photo…</div>
     <button class="btn block" style="margin-top:12px" data-act="closephoto">Close</button></div>`;
   document.body.appendChild(bg);
-  Photos.get(L.sku, L.name, L.link).then((url) => {
+  Photos.get(L.sku, L.name, L.link).then((urls) => {
     const box = document.getElementById("photobox"); if (!box) return;
-    if (!url) { box.textContent = "No photo found for this SKU."; return; }
-    const img = new Image();
-    img.onload = () => { box.className = ""; box.innerHTML = ""; img.style.cssText = "width:100%;max-height:60vh;object-fit:contain;border-radius:12px;background:#f3f5f9"; box.appendChild(img); };
-    img.onerror = () => { box.textContent = "Photo could not be loaded."; };
-    img.alt = L.sku; img.referrerPolicy = "no-referrer"; img.src = url;
+    if (!urls.length) { box.textContent = "No photo found for this SKU."; return; }
+    box.className = ""; box.innerHTML = "";
+    box.style.cssText = "display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory";
+    urls.forEach((u) => {
+      const img = new Image();
+      img.style.cssText = "flex:0 0 100%;scroll-snap-align:center;max-height:60vh;object-fit:contain;border-radius:12px;background:#f3f5f9";
+      img.alt = L.sku; img.referrerPolicy = "no-referrer"; img.src = u; box.appendChild(img);
+    });
+    if (urls.length > 1) { const n = document.createElement("div"); n.className = "muted"; n.style.cssText = "text-align:center;margin-top:6px"; n.textContent = "Swipe for more photos (" + urls.length + ")"; box.parentNode.insertBefore(n, box.nextSibling); }
   });
 }
 
 const act = {
   noop() {},
+  selectline(el) { const i = parseInt(el.dataset.i, 10), P = S.P; P.order = [i, ...P.order.filter((x) => x !== i)]; renderCard(); window.scrollTo(0, 0); },
   photo() { openPhoto(); },
   closephoto() { const p = document.getElementById("photosheet"); if (p) p.remove(); },
   async login() {
@@ -640,7 +671,7 @@ const act = {
     try {
       const r = await api("config-set", {
         warehouses: lines("s_wh"), types: lines("s_ty"),
-        imageSite: document.getElementById("s_site").value.trim(),
+        imageSite: document.getElementById("s_site").value.trim(), imagePattern: document.getElementById("s_pat").value.trim(),
       });
       S.config = r; toast("Settings saved", "good"); tabSettings();
     } catch (e) { document.getElementById("uerr").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
