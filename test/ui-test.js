@@ -1,0 +1,46 @@
+const { chromium } = require("playwright");
+(async () => {
+  const b = await chromium.launch(); 
+  const ctx = await b.newContext({ viewport: { width: 390, height: 800 }, deviceScaleFactor: 2 });
+  const p = await ctx.newPage();
+  p.on("pageerror", (e) => console.log("PAGEERR", e.message));
+  const shot = (n) => p.screenshot({ path: `/tmp/shots/${n}.png` });
+  require("fs").mkdirSync("/tmp/shots", { recursive: true });
+  await p.goto("http://localhost:3000");
+  await shot("1-login");
+  await p.fill("#lid", "admin"); await p.fill("#lpw", "admin123"); await p.click("[data-act=login]");
+  await p.waitForSelector("#ufile");
+  await p.fill("#uwh", "Delhi WH");
+  await p.setInputFiles("#ufile", "/tmp/sample.csv");
+  await p.waitForSelector("[data-act=uploadlist]");
+  await shot("2-admin-upload");
+  await p.click("[data-act=uploadlist]");
+  await p.waitForSelector(".item");
+  // users
+  await p.click("[data-t=users]"); await p.waitForSelector("#u_id");
+  await p.fill("#u_id", "ram01"); await p.fill("#u_name", "Ram"); await p.fill("#u_pw", "1234"); await p.click("[data-act=usersave]");
+  await p.waitForSelector(".item");
+  await shot("3-admin-users");
+  await p.click("[data-act=logout]");
+  // picker
+  await p.fill("#lid", "ram01"); await p.fill("#lpw", "1234"); await p.click("[data-act=login]");
+  await p.waitForSelector("[data-act=openlist]");
+  await shot("4-home");
+  await p.click("[data-act=openlist]"); await p.waitForSelector(".bins");
+  await shot("5-bins");
+  await p.fill("#binman", "a-01"); await p.click("[data-act=binmanual]");
+  await p.waitForSelector(".sku");
+  await shot("6-pick");
+  await p.fill("#mancode", "WRONG"); await p.click("[data-act=manualgo]");
+  await p.waitForSelector(".toast.bad"); await shot("7-wrong");
+  await p.fill("#mancode", "tshirt-red-m"); await p.click("[data-act=manualgo]");
+  await p.waitForSelector("#confirmsheet"); await shot("8-confirm");
+  await p.click("[data-act=okpick]"); await p.waitForTimeout(600);
+  await shot("9-after-first-ok");
+  await p.fill("#mancode", "JEANS-BLU-32"); await p.click("[data-act=manualgo]");
+  await p.waitForSelector("#confirmsheet"); await p.click("[data-act=okpick]");
+  await p.waitForSelector("[data-act=backbins]"); await shot("10-bin-closed");
+  await p.click("[data-act=backbins]"); await p.waitForSelector(".bins"); await shot("11-bins-after");
+  console.log("UI flow ok");
+  await b.close();
+})().catch((e) => { console.log("FAIL", e.message); process.exit(1); });

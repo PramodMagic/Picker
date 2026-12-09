@@ -1,0 +1,8 @@
+{
+  "name": "pick-list-tool",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Warehouse pick list picker - Vercel + Upstash",
+  "engines": { "node": ">=18" },
+  "scripts": { "dev": "node test/dev-server.js" }
+}
