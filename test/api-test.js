@@ -15,7 +15,7 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   ];
   const c = await call("list-create", { date: "2026-12-08", type: "India Pick List", warehouse: "Delhi", rows }, a);
   ok(c.s === 200 && c.j.bins === 2 && c.j.skipped === 1, "list create " + JSON.stringify(c.j));
-  const id = c.j.id;
+  const id = c.j.created[0].id;
   let l = (await call("lists", { warehouse: "Delhi" }, ram)).j.lists;
   ok(l.length === 1 && l[0].totalUnits === 4, "list visible to picker");
   ok((await call("bin-open", { id, bin: "a-01" }, ram)).s === 200, "ram opens A-01 (case-insens)");
@@ -42,7 +42,8 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   ok(r.length === 3 && r.every((x) => x.status === "Done") && r[0].by === "ram", "report rows " + r.length);
   ok((await call("report", {}, ram)).s === 403, "report admin only");
   // short flow
-  const c2 = (await call("list-create", { date: "2026-12-08", type: "DF Pick List", warehouse: "Delhi", rows: [{ bin: "B1", sku: "S9", qty: 3 }] }, a)).j;
+  const c2 = (await call("list-create", { date: "2026-12-08", type: "DF Pick List", rows: [{ bin: "B1", sku: "S9", qty: 3, warehouse: "Delhi" }, { bin: "M1", sku: "S7", qty: 1, warehouse: "Mumbai" }] }, a)).j.created.find((x) => x.warehouse === "Delhi");
+  ok((await call("lists", { warehouse: "Mumbai" }, a)).j.lists.length === 1, "one file -> separate list per warehouse");
   await call("bin-open", { id: c2.id, bin: "B1" }, ram);
   await call("pick", { id: c2.id, idx: 0, i: 0, qty: 1, code: "S9", method: "scan" }, ram);
   const sh = await call("short", { id: c2.id, idx: 0, i: 0 }, ram);

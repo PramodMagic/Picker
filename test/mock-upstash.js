@@ -19,6 +19,7 @@ function run([c, ...a]) {
     case "EXPIRE": if (alive(a[0])) { exp.set(a[0], Date.now() + a[1] * 1000); return 1; } return 0;
     case "HGET": return alive(a[0]) ? (kv.get(a[0]).get(a[1]) ?? null) : null;
     case "HSET": { if (!alive(a[0])) kv.set(a[0], new Map()); const h = kv.get(a[0]); const n = h.has(a[1]) ? 0 : 1; h.set(a[1], String(a[2])); return n; }
+    case "HMGET": return a.slice(1).map((f) => (alive(a[0]) ? (kv.get(a[0]).get(f) ?? null) : null));
     case "HDEL": return alive(a[0]) && kv.get(a[0]).delete(a[1]) ? 1 : 0;
     case "HGETALL": return alive(a[0]) ? [...kv.get(a[0])].flat() : [];
     case "SADD": { if (!alive(a[0])) kv.set(a[0], new Set()); a.slice(1).forEach((x) => kv.get(a[0]).add(x)); return 1; }
