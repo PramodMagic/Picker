@@ -164,28 +164,34 @@ function allowedWarehouses() {
   return mine.length ? mine : S.config.warehouses;
 }
 async function viewHome() {
-  const whs = allowedWarehouses();
+  $app.innerHTML = `${topbar("Pick Lists")}<main><div id="whcard"></div><div id="lists"><p class="muted center">Loading…</p></div></main>`;
+  let lists;
+  try { lists = (await api("lists", {})).lists; }
+  catch (e) { document.getElementById("lists").innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  // Sirf wahi warehouse dikhao jinki pick list hai; jinki open list hai wo pehle
+  const info = {};
+  lists.forEach((l) => { const w = (info[l.warehouse] = info[l.warehouse] || { open: 0 }); if (l.status !== "completed") w.open++; });
+  const whs = Object.keys(info).sort((a, b) => (info[b].open > 0) - (info[a].open > 0) || a.localeCompare(b, undefined, { numeric: true }));
+  if (!whs.length) { document.getElementById("lists").innerHTML = `<p class="muted center">No pick list yet. Ask the admin to upload one.</p>`; return; }
   let wh = S.wh || store.get("pl_wh");
-  if (!whs.includes(wh)) wh = whs[0] || "";
+  if (!whs.includes(wh) || (info[wh].open === 0 && whs.some((w) => info[w].open > 0) && !S.whPicked)) wh = whs[0];
   S.wh = wh;
-  $app.innerHTML = `${topbar("Pick Lists")}<main>
-    <div class="card"><label style="margin-top:0">Warehouse</label>
-    <select id="whsel">${whs.map((w) => `<option ${w === wh ? "selected" : ""}>${esc(w)}</option>`).join("") || "<option value=''>(no warehouse)</option>"}</select></div>
-    <div id="lists"><p class="muted center">Loading…</p></div></main>`;
-  document.getElementById("whsel").onchange = (e) => { S.wh = e.target.value; store.set("pl_wh", S.wh); viewHome(); };
-  if (!wh) { document.getElementById("lists").innerHTML = `<p class="muted center">No warehouse yet. Ask the admin to upload a pick list.</p>`; return; }
-  try {
-    const { lists } = await api("lists", { warehouse: wh });
-    const open = lists.filter((l) => l.status !== "completed"), done = lists.filter((l) => l.status === "completed");
-    const card = (l) => `<button class="item" data-act="openlist" data-id="${l.id}">
+  document.getElementById("whcard").innerHTML = `<div class="card"><label style="margin-top:0">Warehouse</label>
+    <select id="whsel">${whs.map((w) => `<option value="${esc(w)}" ${w === wh ? "selected" : ""}>${esc(w)} (${info[w].open} open)</option>`).join("")}</select></div>`;
+  document.getElementById("whsel").onchange = (e) => { S.wh = e.target.value; S.whPicked = true; store.set("pl_wh", S.wh); show(); };
+  const card = (l) => `<button class="item" data-act="openlist" data-id="${l.id}">
       <div class="t"><span>${esc(l.type)}</span><span class="chip ${l.status === "completed" ? "done" : "partial"}">${l.status === "completed" ? "Complete" : "Open"}</span></div>
       <div class="muted">${fmtDate(l.date)} · ${l.bins} bins · ${l.totalUnits} units</div>
       <div class="s"><div class="bar"><i style="width:${pct(l.pickedUnits, l.totalUnits)}%"></i></div>
       <div class="muted" style="margin-top:4px">${l.pickedUnits}/${l.totalUnits} picked · ${l.doneBins}/${l.bins} bins closed</div></div></button>`;
+  function show() {
+    const mine = lists.filter((l) => l.warehouse === S.wh);
+    const open = mine.filter((l) => l.status !== "completed"), done = mine.filter((l) => l.status === "completed");
     document.getElementById("lists").innerHTML =
       (open.length ? `<h2>Choose a pick list</h2>${open.map(card).join("")}` : `<p class="muted center">There is no open pick list for this warehouse.</p>`) +
       (done.length ? `<h2 style="margin-top:22px">Completed</h2>${done.map(card).join("")}` : "");
-  } catch (e) { document.getElementById("lists").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+  }
+  show();
 }
 
 /* ================= Bins (pick list ke andar) ================= */
