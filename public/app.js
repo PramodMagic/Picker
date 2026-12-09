@@ -498,6 +498,8 @@ function tabSettings() {
     <label>Product photo website</label>
     <input id="s_site" placeholder="https://shopperr.in" value="${esc(c.imageSite || "")}">
     <p class="muted">When a picker taps a SKU, the app finds the product photo on this website and shows it inside the app. Leave empty to turn photos off.</p>
+    <div class="card" style="margin:12px 0;background:#f7f9fc"><label style="margin-top:0">Test a photo</label>
+      <div class="row"><input id="t_sku" placeholder="Type a SKU, e.g. 70095419"><button class="btn ghost auto" data-act="testphoto">Test</button></div><div id="t_out" class="muted" style="margin-top:8px"></div></div>
     <button class="btn block" data-act="savesettings">Save</button><div id="uerr"></div></div>`;
 }
 
@@ -558,6 +560,16 @@ function openPhoto() {
 
 const act = {
   noop() {},
+  async testphoto() {
+    const sku = document.getElementById("t_sku").value.trim(), out = document.getElementById("t_out");
+    if (!sku) return;
+    out.textContent = "Searching… (first time can take a few seconds)";
+    try {
+      const r = await api("image", { sku, fresh: true });
+      out.innerHTML = r.url ? `Found via <b>${esc(r.via)}</b><br><a href="${esc(r.url)}" target="_blank" rel="noopener" style="word-break:break-all">${esc(r.url)}</a><br><img src="${esc(r.url)}" referrerpolicy="no-referrer" style="max-width:100%;max-height:220px;margin-top:8px;border-radius:10px">` : "No photo found. Check the patterns and the range above, then Save and test again.";
+      delete Photos.cache[norm(sku)];
+    } catch (e) { out.textContent = e.message; }
+  },
   startcam() { const P = S.P; P.cam = true; document.getElementById("scanwrap").style.display = ""; renderCard(); startItemScanner(); },
   stopcam() { const P = S.P; if (!P) return; P.cam = false; Scan.stop(); const w = document.getElementById("scanwrap"); if (w) w.style.display = "none"; renderCard(); },
   closewrong() { document.getElementById("wrongsheet").remove(); Scan.resume(1500); },
