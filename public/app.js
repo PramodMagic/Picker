@@ -292,7 +292,7 @@ function renderCard() {
     q.innerHTML = ""; return;
   }
   const L = curLine(), total = P.lines.length, doneN = total - P.order.length;
-  if (S.config.imagePattern || S.config.imageSite || L.link || S.config.googlePhotos) Photos.get(L.sku, L.name, L.link); // photo pehle se load
+  if ((S.config.imagePatterns || []).length || S.config.imageSite || L.link || S.config.googlePhotos) Photos.get(L.sku, L.name, L.link); // photo pehle se load
   const remaining = L.qty - L.picked;
   card.innerHTML = `<div class="card">
     <div class="row"><span class="muted">Item ${doneN + 1} / ${total}</span><span class="muted" style="text-align:right">${P.order.length} left · tap an item below to select it</span></div>
@@ -491,9 +491,10 @@ function tabSettings() {
   document.getElementById("atab").innerHTML = `<div class="card"><h2>Settings</h2>
     <label>Warehouses (one per line)</label><textarea id="s_wh" rows="4" style="width:100%;padding:10px;border:1.5px solid var(--line);border-radius:11px;font:inherit">${esc(c.warehouses.join("\n"))}</textarea>
     <label>Pick list types (shown in the dropdown)</label><textarea id="s_ty" rows="4" style="width:100%;padding:10px;border:1.5px solid var(--line);border-radius:11px;font:inherit">${esc(c.types.join("\n"))}</textarea>
-    <label>Photo URL pattern (use {sku} where the SKU goes)</label>
-    <input id="s_pat" value="${esc(c.imagePattern || "")}">
-    <p class="muted">Fastest method. Example for your photos is already filled in. If a photo is not found there, the app searches the website below.</p>
+    <label>Photo URL patterns (one per line). {sku} = SKU, {n} = the number that changes per product</label>
+    <textarea id="s_pat" rows="4" style="width:100%;padding:10px;border:1.5px solid var(--line);border-radius:11px;font:inherit">${esc((c.imagePatterns || []).join("\n"))}</textarea>
+    <label>Range to try for {n}</label><input id="s_rng" value="${esc(c.imageRange || "200-350")}">
+    <p class="muted">The app tries each pattern and each {n} in this range until a photo is found, then remembers it. If a SKU photo is not found, widen the range.</p>
     <label>Product photo website</label>
     <input id="s_site" placeholder="https://shopperr.in" value="${esc(c.imageSite || "")}">
     <p class="muted">When a picker taps a SKU, the app finds the product photo on this website and shows it inside the app. Leave empty to turn photos off.</p>
@@ -528,29 +529,10 @@ async function downloadReport(filter, nameHint) {
 
 /* ================= Actions (click delegation) ================= */
 /* ---- Product photo (shown inside the app, no new window) ---- */
-const loadImg = (url) => new Promise((ok) => { const i = new Image(); i.referrerPolicy = "no-referrer"; i.onload = () => ok(true); i.onerror = () => ok(false); i.src = url; });
 const Photos = { cache: {}, get(sku, name, link) {
   const k = norm(sku);
-  if (!this.cache[k]) this.cache[k] = this.find(sku, name, link);
+  if (!this.cache[k]) this.cache[k] = api("image", { sku, name, link }).then((r) => (r.url ? [r.url] : [])).catch(() => []);
   return this.cache[k];
-},
-// Pehle seedha photo pattern (sabse tez), phir server se dhundho. Return: photos ki list
-async find(sku, name, link) {
-  const pat = S.config.imagePattern;
-  if (pat && !link) {
-    const urls = [];
-    const first = pat.replace(/\{sku\}/g, encodeURIComponent(sku));
-    if (await loadImg(first)) {
-      urls.push(first);
-      if (/_1_/.test(first)) {
-        const more = [2, 3, 4].map((n) => first.replace("_1_", "_" + n + "_"));
-        const ok = await Promise.all(more.map(loadImg));
-        more.forEach((u, i) => ok[i] && urls.push(u));
-      }
-      return urls;
-    }
-  }
-  try { const r = await api("image", { sku, name, link }); return r.url ? [r.url] : []; } catch (e) { return []; }
 } };
 function openPhoto() {
   const L = curLine(); if (!L) return;
@@ -676,7 +658,7 @@ const act = {
     try {
       const r = await api("config-set", {
         warehouses: lines("s_wh"), types: lines("s_ty"),
-        imageSite: document.getElementById("s_site").value.trim(), imagePattern: document.getElementById("s_pat").value.trim(),
+        imageSite: document.getElementById("s_site").value.trim(), imagePatterns: lines("s_pat"), imageRange: document.getElementById("s_rng").value.trim(),
       });
       S.config = r; toast("Settings saved", "good"); tabSettings();
     } catch (e) { document.getElementById("uerr").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
