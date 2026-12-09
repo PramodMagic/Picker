@@ -293,15 +293,16 @@ function renderCard() {
     q.innerHTML = ""; return;
   }
   const L = curLine(), total = P.lines.length, doneN = total - P.order.length;
+  if (S.config.imageSite || L.link || S.config.googlePhotos) Photos.get(L.sku, L.name, L.link); // photo pehle se load
   const remaining = L.qty - L.picked;
   card.innerHTML = `<div class="card">
     <div class="row"><span class="muted">Item ${doneN + 1} / ${total}</span><span class="muted" style="text-align:right">${P.order.length} left</span></div>
     <div class="bar" style="margin:6px 0 12px"><i style="width:${pct(doneN, total)}%"></i></div>
-    <div class="row" style="align-items:flex-start"><div><div class="muted" style="font-size:12px">SKU (you can copy it)</div>
-      <div class="sku" id="skutext">${esc(L.sku)}</div></div>
+    <div class="row" style="align-items:flex-start"><div><div class="muted" style="font-size:12px">SKU (tap to see photo)</div>
+      <div class="sku" id="skutext" data-act="photo">${esc(L.sku)}</div></div>
       <button class="btn ghost sm auto" data-act="copy" data-t="${esc(L.sku)}">Copy</button></div>
     ${L.name ? `<div class="pname">${esc(L.name)}</div>` : ""}
-    <div style="margin:10px 0 2px">${(S.config.imageLinks || []).map((x) => `<a class="btn line sm" style="text-decoration:none;margin:0 6px 6px 0" target="_blank" rel="noopener" href="${esc(x.url.replace("{sku}", encodeURIComponent(L.sku)))}">🖼 ${esc(x.label)}</a>`).join("")}</div>
+    <button class="btn ghost sm" style="margin:10px 0 2px" data-act="photo">🖼 Tap to view product photo</button>
     <div class="qty">${remaining} <small>${L.picked ? `left (${L.picked}/${L.qty} done)` : "to pick"}</small></div>
     ${P.manual ? `<div class="row" style="margin-top:14px"><input id="mancode" placeholder="Type SKU / barcode" autocapitalize="characters" autocomplete="off" autocorrect="off"><button class="btn auto" data-act="manualgo">Check</button></div>` :
       `<button class="btn line block" style="margin-top:14px" data-act="showmanual">Cannot scan? Enter manually</button>`}
@@ -394,11 +395,12 @@ function guessCols(header) {
   const find = (re, ex) => header.findIndex((h, i) => re.test(String(h)) && !(ex || []).includes(i));
   const m = {};
   m.wh = find(/warehouse|\bwh\b|\bfc\b|plant|ware\s*house/i);
+  m.link = find(/link|url/i);
   m.barcode = find(/barcode|ean|upc|gtin/i);
   m.bin = find(/bin|location|\bloc\b|rack|shelf/i, [m.wh]);
   m.qty = find(/qty|quantity|units|pcs|pieces/i);
   m.sku = find(/sku|item\s*code|article|product\s*id|\bcode\b/i, [m.barcode]);
-  m.name = find(/name|title|desc|product/i, [m.sku, m.barcode, m.bin, m.qty, m.wh]);
+  m.name = find(/name|title|desc|product/i, [m.sku, m.barcode, m.bin, m.qty, m.wh, m.link]);
   return m;
 }
 function parseCSV(text) {
@@ -436,6 +438,7 @@ async function tabLists() {
     ${U.rows ? `<p class="muted">${esc(U.fname)} — ${U.rows.length - 1} rows found. Check the columns:</p>
       <div class="row">${mapSel("bin", "Bin")}${mapSel("sku", "SKU")}${mapSel("qty", "Qty")}</div>
       <div class="row">${mapSel("wh", "Warehouse", 1)}${mapSel("name", "Product name", 1)}${mapSel("barcode", "Barcode", 1)}</div>
+      <div class="row">${mapSel("link", "Product link (for photo)", 1)}</div>
       <p class="muted">If you map the Warehouse column, a separate pick list is created for each warehouse automatically.</p>
       <label>Only if the file has no warehouse column, type the warehouse name here</label><input id="uwh" placeholder="e.g. 225">
       <div class="tablewrap" style="margin-top:10px"><table><tr>${U.rows[0].map((h) => `<th>${esc(h)}</th>`).join("")}</tr>${U.rows.slice(1, 5).map((r) => `<tr>${U.rows[0].map((_, i) => `<td>${esc(r[i])}</td>`).join("")}</tr>`).join("")}</table></div>
@@ -482,9 +485,9 @@ function tabSettings() {
   document.getElementById("atab").innerHTML = `<div class="card"><h2>Settings</h2>
     <label>Warehouses (one per line)</label><textarea id="s_wh" rows="4" style="width:100%;padding:10px;border:1.5px solid var(--line);border-radius:11px;font:inherit">${esc(c.warehouses.join("\n"))}</textarea>
     <label>Pick list types (shown in the dropdown)</label><textarea id="s_ty" rows="4" style="width:100%;padding:10px;border:1.5px solid var(--line);border-radius:11px;font:inherit">${esc(c.types.join("\n"))}</textarea>
-    <label>Product photo links (one per line)</label>
-    <textarea id="s_im" rows="4" style="width:100%;padding:10px;border:1.5px solid var(--line);border-radius:11px;font:inherit">${esc((c.imageLinks || []).map((x) => x.label + " | " + x.url).join("\n"))}</textarea>
-    <p class="muted">Just type a website, e.g. <b>https://shopperr.in/</b> — the SKU will be searched for photos on that site. These links stay saved until an admin removes the line here.</p>
+    <label>Product photo website</label>
+    <input id="s_site" placeholder="https://shopperr.in" value="${esc(c.imageSite || "")}">
+    <p class="muted">When a picker taps a SKU, the app finds the product photo on this website and shows it inside the app. Leave empty to turn photos off.</p>
     <button class="btn block" data-act="savesettings">Save</button><div id="uerr"></div></div>`;
 }
 
@@ -515,21 +518,34 @@ async function downloadReport(filter, nameHint) {
 }
 
 /* ================= Actions (click delegation) ================= */
-// Image link: sirf website likho to Google Images mein us site par SKU search ho jayega
-function parseImageLink(l) {
-  let label = "", url = l.trim();
-  const i = url.indexOf("|");
-  if (i > -1 && !/^https?:/i.test(url.slice(0, i).trim())) { label = url.slice(0, i).trim(); url = url.slice(i + 1).trim(); }
-  if (!url) return null;
-  if (!/^https?:\/\//i.test(url)) url = "https://" + url;
-  let host = "";
-  try { host = new URL(url.replace("{sku}", "x")).hostname.replace(/^www\./, ""); } catch (e) { return null; }
-  if (!url.includes("{sku}")) url = `https://www.google.com/search?tbm=isch&q={sku}+site:${host}`;
-  return { label: label || host, url };
+/* ---- Product photo (shown inside the app, no new window) ---- */
+const Photos = { cache: {}, get(sku, name, link) {
+  const k = norm(sku);
+  if (!this.cache[k]) this.cache[k] = api("image", { sku, name, link }).then((r) => r.url).catch(() => null);
+  return this.cache[k];
+} };
+function openPhoto() {
+  const L = curLine(); if (!L) return;
+  const bg = document.createElement("div");
+  bg.className = "sheet-bg"; bg.id = "photosheet";
+  bg.innerHTML = `<div class="sheet"><h3 style="user-select:none">${esc(L.sku)}</h3>${L.name ? `<div class="pname">${esc(L.name)}</div>` : ""}
+    <div id="photobox" class="center muted" style="min-height:160px">Loading photo…</div>
+    <button class="btn block" style="margin-top:12px" data-act="closephoto">Close</button></div>`;
+  document.body.appendChild(bg);
+  Photos.get(L.sku, L.name, L.link).then((url) => {
+    const box = document.getElementById("photobox"); if (!box) return;
+    if (!url) { box.textContent = "No photo found for this SKU."; return; }
+    const img = new Image();
+    img.onload = () => { box.className = ""; box.innerHTML = ""; img.style.cssText = "width:100%;max-height:60vh;object-fit:contain;border-radius:12px;background:#f3f5f9"; box.appendChild(img); };
+    img.onerror = () => { box.textContent = "Photo could not be loaded."; };
+    img.alt = L.sku; img.referrerPolicy = "no-referrer"; img.src = url;
+  });
 }
 
 const act = {
   noop() {},
+  photo() { openPhoto(); },
+  closephoto() { const p = document.getElementById("photosheet"); if (p) p.remove(); },
   async login() {
     const id = document.getElementById("lid").value, password = document.getElementById("lpw").value;
     try {
@@ -585,7 +601,7 @@ const act = {
     const get = (r, k) => (g(k) >= 0 ? r[g(k)] : "");
     const payload = {
       date: document.getElementById("udate").value, type: document.getElementById("utype").value, warehouse: (document.getElementById("uwh") || { value: "" }).value.trim(),
-      rows: rows.map((r) => ({ bin: get(r, "bin"), sku: get(r, "sku"), qty: get(r, "qty"), name: get(r, "name"), barcode: get(r, "barcode"), warehouse: get(r, "wh") })),
+      rows: rows.map((r) => ({ bin: get(r, "bin"), sku: get(r, "sku"), qty: get(r, "qty"), name: get(r, "name"), barcode: get(r, "barcode"), warehouse: get(r, "wh"), link: get(r, "link") })),
     };
     try {
       const r = await api("list-create", payload);
@@ -624,7 +640,7 @@ const act = {
     try {
       const r = await api("config-set", {
         warehouses: lines("s_wh"), types: lines("s_ty"),
-        imageLinks: lines("s_im").map(parseImageLink).filter(Boolean),
+        imageSite: document.getElementById("s_site").value.trim(),
       });
       S.config = r; toast("Settings saved", "good"); tabSettings();
     } catch (e) { document.getElementById("uerr").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
