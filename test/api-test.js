@@ -45,6 +45,9 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   const up = (await call("uploads", {}, a)).j.rows;
   ok(up.length >= 1 && up[0].uploadedBy && up[0].units === 4, "uploads report rows");
   ok((await call("uploads", {}, ram)).s === 403, "uploads admin only");
+  const m2 = (await call("list-create", { date: "2026-12-10", type: "India Pick List", fileName: "x.xlsx", rows: [{ bin: "Q1", sku: "A1", qty: 1, warehouse: "225" }, { bin: "Q2", sku: "A2", qty: 2, warehouse: "764" }] }, a)).j;
+  const grp = (await call("uploads", {}, a)).j.rows.find((x) => x.ids.includes(m2.created[0].id));
+  ok(grp && grp.ids.length === 2 && grp.warehouse === "225, 764" && grp.units === 3, "one upload with 2 warehouses = one report line");
   // short flow
   const c2 = (await call("list-create", { date: "2026-12-08", type: "DF Pick List", rows: [{ bin: "B1", sku: "S9", qty: 3, warehouse: "Delhi" }, { bin: "M1", sku: "S7", qty: 1, warehouse: "Mumbai" }] }, a)).j.created.find((x) => x.warehouse === "Delhi");
   ok((await call("lists", { warehouse: "Mumbai" }, a)).j.lists.length === 1, "one file -> separate list per warehouse");

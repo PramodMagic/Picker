@@ -635,7 +635,7 @@ const act = {
     bg.innerHTML = `<div class="sheet"><h3>Edit ${esc(plNo(r))}</h3>
       <label>Date</label><input type="date" id="e_date" value="${esc(r.date)}">
       <label>Pick list type</label><select id="e_type">${[...new Set([...S.config.types, r.type])].map((t) => `<option ${t === r.type ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
-      <label>Warehouse</label><input id="e_wh" value="${esc(r.warehouse)}">
+      ${r.ids.length === 1 ? `<label>Warehouse</label><input id="e_wh" value="${esc(r.warehouse)}">` : `<p class="muted">This upload has ${r.ids.length} warehouses (${esc(r.warehouse)}). Date and type change for all of them.</p>`}
       <p class="muted">Items and pick progress stay as they are.</p><div id="e_err"></div>
       <div class="row" style="margin-top:8px"><button class="btn line" data-act="editcancel">Cancel</button><button class="btn" data-act="editsave" data-id="${r.id}">Save</button></div></div>`;
     document.body.appendChild(bg);
@@ -644,7 +644,8 @@ const act = {
   async editsave(el) {
     const v = (id) => document.getElementById(id).value.trim();
     try {
-      await api("list-edit", { id: el.dataset.id, date: v("e_date"), type: v("e_type"), warehouse: v("e_wh") });
+      const r = S.rrows.find((x) => x.id === el.dataset.id), wh = document.getElementById("e_wh");
+      for (const id of r.ids) await api("list-edit", { id, date: v("e_date"), type: v("e_type"), warehouse: wh ? wh.value.trim() : "" });
       document.getElementById("editsheet").remove();
       const m = await api("me"); S.config = m.config;
       toast("Saved", "good"); loadReportTable();
@@ -652,12 +653,12 @@ const act = {
   },
   async rtdel(el) {
     const r = S.rrows.find((x) => x.id === el.dataset.id);
-    if (!confirm(`Delete ${plNo(r)} (${r.warehouse}, ${r.units} units, ${r.pickedUnits} picked)?\nThe pick list and all its pick data will be deleted permanently.`)) return;
-    try { await api("list-delete", { id: r.id }); toast("Deleted", "good"); loadReportTable(); } catch (e) { toast(e.message, "bad"); }
+    if (!confirm(`Delete ${plNo(r)} (${r.warehouse}, ${r.units} units, ${r.pickedUnits} picked)?\nThis deletes ${r.ids.length} pick list(s) and all their pick data permanently.`)) return;
+    try { for (const id of r.ids) await api("list-delete", { id }); toast("Deleted", "good"); loadReportTable(); } catch (e) { toast(e.message, "bad"); }
   },
   rtfilter() { loadReportTable(); },
-  async rtdl(el) { const r = S.rrows.find((x) => x.id === el.dataset.id); try { await downloadReport({ ids: [r.id] }, plNo(r)); } catch (e) { toast(e.message, "bad"); } },
-  async rtpending(el) { const r = S.rrows.find((x) => x.id === el.dataset.id); try { await downloadReport({ ids: [r.id] }, plNo(r), true); } catch (e) { toast(e.message, "bad"); } },
+  async rtdl(el) { const r = S.rrows.find((x) => x.id === el.dataset.id); try { await downloadReport({ ids: r.ids }, plNo(r)); } catch (e) { toast(e.message, "bad"); } },
+  async rtpending(el) { const r = S.rrows.find((x) => x.id === el.dataset.id); try { await downloadReport({ ids: r.ids }, plNo(r), true); } catch (e) { toast(e.message, "bad"); } },
   async dluploads() {
     const v = (id) => document.getElementById(id).value;
     const f = { from: v("r_from") || undefined, to: v("r_to") || undefined, warehouse: v("r_wh") || undefined };
