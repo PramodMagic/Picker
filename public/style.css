@@ -83,3 +83,6 @@ th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}
 th{color:var(--mute);font-size:12px;text-transform:uppercase}
 .tablewrap{overflow-x:auto}
 @media(min-width:700px){.bins{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}}
+
+.zoombar{position:absolute;left:10px;right:10px;bottom:34px;display:flex;align-items:center;gap:8px;background:rgba(0,0,0,.5);border-radius:99px;padding:6px 12px;color:#fff}
+.zoombar input{flex:1;padding:0;border:0;height:24px;accent-color:#fff}

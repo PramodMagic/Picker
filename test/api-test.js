@@ -35,12 +35,16 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   ok(p.j.binDone === true && !p.j.listDone, "bin closed");
   ok((await call("bin-open", { id, bin: "A-01" }, sham)).s === 409, "closed bin cannot reopen");
   ok((await call("bin-open", { id, bin: "A-02" }, sham)).s === 200, "sham opens A-02");
-  p = await call("pick", { id, idx: 1, i: 0, qty: 1, code: "SKU3", method: "scan" }, sham);
+  p = await call("pick", { id, idx: 1, i: 0, qty: 1, code: "STK01SKU3", method: "scan" }, sham);
+  ok(p.s === 200, "STK01 prefix scan accepted");
   ok(p.j.listDone === true, "list auto completed");
   ok((await call("bin-open", { id, bin: "A-02" }, sham)).s === 409, "completed list locked");
   const r = (await call("report", {}, a)).j.rows;
   ok(r.length === 3 && r.every((x) => x.status === "Done") && r[0].by === "ram", "report rows " + r.length);
   ok((await call("report", {}, ram)).s === 403, "report admin only");
+  const up = (await call("uploads", {}, a)).j.rows;
+  ok(up.length >= 1 && up[0].uploadedBy && up[0].units === 4, "uploads report rows");
+  ok((await call("uploads", {}, ram)).s === 403, "uploads admin only");
   // short flow
   const c2 = (await call("list-create", { date: "2026-12-08", type: "DF Pick List", rows: [{ bin: "B1", sku: "S9", qty: 3, warehouse: "Delhi" }, { bin: "M1", sku: "S7", qty: 1, warehouse: "Mumbai" }] }, a)).j.created.find((x) => x.warehouse === "Delhi");
   ok((await call("lists", { warehouse: "Mumbai" }, a)).j.lists.length === 1, "one file -> separate list per warehouse");

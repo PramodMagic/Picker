@@ -24,7 +24,7 @@ const { chromium } = require("playwright");
   await p.click("[data-act=logout]");
   // picker
   await p.fill("#lid", "ram01"); await p.fill("#lpw", "1234"); await p.click("[data-act=login]");
-  await p.waitForSelector("[data-act=openlist]");
+  await p.waitForSelector("#whsel"); await p.selectOption("#whsel", { label: /Delhi WH/ }.label ? "Delhi WH" : "Delhi WH"); await p.waitForSelector("[data-act=openlist]");
   await shot("4-home");
   await p.click("[data-act=openlist]"); await p.waitForSelector("#binfilter"); await shot("5a-default-empty"); await p.selectOption("#binfilter","pending"); await p.waitForSelector(".bin");
   await shot("5-bins");

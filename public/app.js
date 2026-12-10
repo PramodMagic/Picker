@@ -85,27 +85,46 @@ const Scan = {
     d.reverse().forEach((x, i) => (s += x * (i % 2 === 0 ? 3 : 1)));
     return (10 - (s % 10)) % 10 === chk;
   },
+  zoom: null,
   async start(elId, onCode) {
     await this.stop();
     if (!window.Html5Qrcode) throw new Error("Scanner did not load (check internet). You can type the code manually.");
     const F = window.Html5QrcodeSupportedFormats;
-    this.onCode = onCode; this.cand = null; this.n = 0;
-    this.inst = new Html5Qrcode(elId, {
-      formatsToSupport: [F.CODE_128, F.CODE_39, F.CODE_93, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.ITF, F.QR_CODE, F.DATA_MATRIX],
+    this.onCode = onCode; this.cand = null; this.n = 0; this.zoom = null;
+    const make = () => new Html5Qrcode(elId, {
+      formatsToSupport: [F.CODE_128, F.CODE_39, F.CODE_93, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.ITF, F.CODABAR, F.QR_CODE, F.DATA_MATRIX],
       experimentalFeatures: { useBarCodeDetectorIfSupported: true },
       verbose: false,
     });
-    await this.inst.start(
-      { facingMode: "environment" },
-      { fps: 12, qrbox: (w, h) => ({ width: Math.floor(w * 0.92), height: Math.floor(Math.min(h * 0.7, 170)) }) },
-      (text, res) => this.handle(text, res),
-      () => {}
-    );
+    // Bada scan area + HD camera + continuous autofocus = chhote/halke barcode bhi pakad mein aate hain
+    const cfg = { fps: 15, disableFlip: true, qrbox: (w, h) => ({ width: Math.floor(w * 0.96), height: Math.floor(Math.max(110, h * 0.8)) }) };
+    const onOk = (text, res) => this.handle(text, res);
+    try {
+      this.inst = make();
+      await this.inst.start({ facingMode: "environment" },
+        { ...cfg, videoConstraints: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: "continuous" }] } }, onOk, () => {});
+    } catch (e) {
+      try { await this.inst.stop(); } catch (x) {}
+      this.inst = make();
+      await this.inst.start({ facingMode: "environment" }, cfg, onOk, () => {});
+    }
     try { await this.inst.applyVideoConstraints({ advanced: [{ focusMode: "continuous" }] }); } catch (e) {}
     try {
-      const t = this.inst.getRunningTrackCameraCapabilities().torchFeature();
-      this.torch = t && t.isSupported() ? t : null;
-    } catch (e) { this.torch = null; }
+      const caps = this.inst.getRunningTrackCameraCapabilities();
+      const t = caps.torchFeature(); this.torch = t && t.isSupported() ? t : null;
+      const z = caps.zoomFeature(); this.zoom = z && z.isSupported() ? z : null;
+    } catch (e) { this.torch = null; this.zoom = null; }
+    this.mountZoom(elId);
+  },
+  mountZoom(elId) {
+    const host = document.getElementById(elId) && document.getElementById(elId).parentNode;
+    if (!host || !this.zoom) return;
+    const old = host.querySelector(".zoombar"); if (old) old.remove();
+    const z = this.zoom, bar = document.createElement("div");
+    bar.className = "zoombar";
+    bar.innerHTML = `<span>🔍</span><input type="range" min="${z.min()}" max="${z.max()}" step="${z.step() || 0.1}" value="${z.value() || z.min()}"><span>+</span>`;
+    bar.querySelector("input").oninput = (e) => { try { z.apply(parseFloat(e.target.value)); } catch (x) {} };
+    host.appendChild(bar);
   },
   handle(text, res) {
     const now = Date.now();
@@ -123,7 +142,7 @@ const Scan = {
   resume(ms) { this.cand = null; this.n = 0; this.mute = Date.now() + (ms || 400); },
   async toggleTorch() { if (this.torch) { try { await this.torch.apply(!this.torch.value()); } catch (e) {} } },
   async stop() {
-    const i = this.inst; this.inst = null; this.torch = null;
+    const i = this.inst; this.inst = null; this.torch = null; this.zoom = null;
     if (i) { try { await i.stop(); } catch (e) {} try { i.clear(); } catch (e) {} }
   },
 };
@@ -174,17 +193,19 @@ async function viewHome() {
   const whs = Object.keys(info).sort((a, b) => (info[b].open > 0) - (info[a].open > 0) || a.localeCompare(b, undefined, { numeric: true }));
   if (!whs.length) { document.getElementById("lists").innerHTML = `<p class="muted center">No pick list yet. Ask the admin to upload one.</p>`; return; }
   let wh = S.wh || store.get("pl_wh");
-  if (!whs.includes(wh) || (info[wh].open === 0 && whs.some((w) => info[w].open > 0) && !S.whPicked)) wh = whs[0];
+  if (whs.length === 1) wh = whs[0];
+  if (!whs.includes(wh)) wh = "";
   S.wh = wh;
-  document.getElementById("whcard").innerHTML = `<div class="card"><label style="margin-top:0">Warehouse</label>
-    <select id="whsel">${whs.map((w) => `<option value="${esc(w)}" ${w === wh ? "selected" : ""}>${esc(w)} (${info[w].open} open)</option>`).join("")}</select></div>`;
-  document.getElementById("whsel").onchange = (e) => { S.wh = e.target.value; S.whPicked = true; store.set("pl_wh", S.wh); show(); };
+  document.getElementById("whcard").innerHTML = `<div class="card"><label style="margin-top:0">Select your warehouse</label>
+    <select id="whsel"><option value="" ${wh ? "" : "selected"}>— Select warehouse —</option>${whs.map((w) => `<option value="${esc(w)}" ${w === wh ? "selected" : ""}>${esc(w)} (${info[w].open} open)</option>`).join("")}</select></div>`;
+  document.getElementById("whsel").onchange = (e) => { S.wh = e.target.value; store.set("pl_wh", S.wh); show(); };
   const card = (l) => `<button class="item" data-act="openlist" data-id="${l.id}">
       <div class="t"><span>${esc(l.type)}</span><span class="chip ${l.status === "completed" ? "done" : "partial"}">${l.status === "completed" ? "Complete" : "Open"}</span></div>
       <div class="muted">${fmtDate(l.date)} · ${l.bins} bins · ${l.totalUnits} units</div>
       <div class="s"><div class="bar"><i style="width:${pct(l.pickedUnits, l.totalUnits)}%"></i></div>
       <div class="muted" style="margin-top:4px">${l.pickedUnits}/${l.totalUnits} picked · ${l.doneBins}/${l.bins} bins closed</div></div></button>`;
   function show() {
+    if (!S.wh) { document.getElementById("lists").innerHTML = `<p class="muted center">Select your warehouse to see its pick lists.</p>`; return; }
     const mine = lists.filter((l) => l.warehouse === S.wh);
     const open = mine.filter((l) => l.status !== "completed"), done = mine.filter((l) => l.status === "completed");
     document.getElementById("lists").innerHTML =
@@ -280,7 +301,7 @@ function viewPick() {
 
 function startItemScanner() {
   Scan.start("reader", (code) => onItemCode(code, "scan"))
-    .then(() => { const h = document.getElementById("shint"); if (h) h.textContent = "Scan the product barcode"; })
+    .then(() => { const h = document.getElementById("shint"); if (h) h.textContent = "Hold 15-20 cm away, keep the barcode flat. Use the 🔍 slider to zoom."; })
     .catch((e) => {
       const h = document.getElementById("shint"); if (h) h.textContent = "Camera did not start — type the code instead";
       toast("Camera did not start. Type the code instead.", "bad"); act.stopcam();
@@ -325,11 +346,24 @@ function renderCard() {
   if (mc) mc.addEventListener("keydown", (e) => { if (e.key === "Enter") act.manualgo(); });
 }
 
+// Physical label par prefix (jaise STK01) ho sakta hai - upload wali SKU mein nahi hota
+function codeVariants(code) {
+  const c = norm(code), out = [c];
+  for (const p of S.config.scanPrefixes || []) {
+    const q = norm(p);
+    if (q && c.startsWith(q) && c.length > q.length) { const r = c.slice(q.length); out.push(r, r.replace(/^[-_\s]+/, "")); }
+  }
+  return out;
+}
+function lineMatches(code, l) {
+  const t = [l.sku, l.barcode].filter(Boolean).map(norm);
+  return codeVariants(code).some((v) => v && t.includes(v));
+}
+
 function onItemCode(code, method) {
   if (document.getElementById("confirmsheet") || document.getElementById("wrongsheet")) return;
   const L = curLine(); if (!L) return;
-  const c = norm(code);
-  if (c === norm(L.sku) || (L.barcode && c === norm(L.barcode))) {
+  if (lineMatches(code, L)) {
     beep(true); buzz(60);
     Scan.pause();
     openConfirm(code, method);
@@ -459,6 +493,7 @@ async function tabLists() {
   <h2>All pick lists</h2>
   ${lists.map((l) => `<button class="item" data-act="openlist" data-id="${l.id}"><div class="t"><span>${esc(l.type)} · ${esc(l.warehouse)}</span><span class="chip ${l.status === "completed" ? "done" : "partial"}">${l.status === "completed" ? "Complete" : "Open"}</span></div>
     <div class="muted">${fmtDate(l.date)} · ${l.pickedUnits}/${l.totalUnits} units · ${l.doneBins}/${l.bins} bins closed</div>
+    <div class="muted" style="font-size:12px">Uploaded ${esc(l.uploadedBy || "")} · ${esc(IST(l.uploadedAt))}${l.fileName ? " · " + esc(l.fileName) : ""}</div>
     <div class="s"><div class="bar"><i style="width:${pct(l.pickedUnits, l.totalUnits)}%"></i></div></div></button>`).join("") || `<p class="muted">No pick lists yet.</p>`}`;
   const f = document.getElementById("ufile");
   f.onchange = async () => {
@@ -497,6 +532,9 @@ function tabSettings() {
   document.getElementById("atab").innerHTML = `<div class="card"><h2>Settings</h2>
     <label>Warehouses (one per line)</label><textarea id="s_wh" rows="4" style="width:100%;padding:10px;border:1.5px solid var(--line);border-radius:11px;font:inherit">${esc(c.warehouses.join("\n"))}</textarea>
     <label>Pick list types (shown in the dropdown)</label><textarea id="s_ty" rows="4" style="width:100%;padding:10px;border:1.5px solid var(--line);border-radius:11px;font:inherit">${esc(c.types.join("\n"))}</textarea>
+    <label>Barcode prefixes to ignore (comma separated)</label>
+    <input id="s_pref" value="${esc((c.scanPrefixes || []).join(", "))}" placeholder="STK01">
+    <p class="muted">If the physical label has a prefix (e.g. STK01) that the uploaded SKU does not have, add it here. Scanned or typed STK01xxxx will match xxxx.</p>
     <label>Photo URL patterns (one per line). {sku} = SKU, {n} = the number that changes per product</label>
     <textarea id="s_pat" rows="4" style="width:100%;padding:10px;border:1.5px solid var(--line);border-radius:11px;font:inherit">${esc((c.imagePatterns || []).join("\n"))}</textarea>
     <label>Range to try for {n}</label><input id="s_rng" value="${esc(c.imageRange || "200-350")}">
@@ -514,7 +552,8 @@ function tabReport() {
     <p class="muted" style="margin-top:0">One row per bin / SKU: required, picked, pending, who picked it and when.</p>
     <div class="row"><div><label>From date</label><input type="date" id="r_from"></div><div><label>To date</label><input type="date" id="r_to"></div></div>
     <label>Warehouse</label><select id="r_wh"><option value="">All</option>${S.config.warehouses.map((w) => `<option>${esc(w)}</option>`).join("")}</select>
-    <button class="btn block" style="margin-top:14px" data-act="dlreport">⬇ Download report</button><div id="uerr"></div><div id="rsum"></div></div>`;
+    <button class="btn block" style="margin-top:14px" data-act="dlreport">⬇ Download pick report</button>
+    <button class="btn line block" style="margin-top:10px" data-act="dluploads">⬇ Uploaded pick lists (who uploaded what)</button><div id="uerr"></div><div id="rsum"></div></div>`;
 }
 
 async function downloadReport(filter, nameHint) {
@@ -566,6 +605,30 @@ function openPhoto() {
 
 const act = {
   noop() {},
+  async dluploads() {
+    const v = (id) => document.getElementById(id).value;
+    const f = { from: v("r_from") || undefined, to: v("r_to") || undefined, warehouse: v("r_wh") || undefined };
+    try {
+      const { rows } = await api("uploads", f);
+      if (!rows.length) return toast("No uploads for this filter", "bad");
+      const head = ["Uploaded At (IST)", "Uploaded By", "File Name", "Pick List Date", "Pick List Type", "Warehouse", "Bins", "SKU Lines", "Total Units", "Rows Skipped", "Picked Units", "Pending Units", "Bins Closed", "Status", "Completed At (IST)"];
+      const data = rows.map((r) => [IST(r.uploadedAt), r.uploadedBy, r.fileName, fmtDate(r.date), r.type, r.warehouse, r.bins, r.lines, r.units, r.skipped, r.pickedUnits, r.pendingUnits, r.doneBins, r.status, IST(r.completedAt)]);
+      const stamp = new Date().toISOString().slice(0, 10);
+      if (window.XLSX) {
+        const items = (await api("report", f)).rows;
+        const h2 = ["Pick List Date", "Pick List Type", "Warehouse", "Bin", "SKU", "Product", "Required Qty"];
+        const d2 = items.map((r) => [fmtDate(r.date), r.type, r.warehouse, r.bin, r.sku, r.name, r.required]);
+        const wb = XLSX.utils.book_new();
+        const w1 = XLSX.utils.aoa_to_sheet([head, ...data]); w1["!cols"] = head.map((x, i) => ({ wch: [20, 14, 26, 13, 16, 14, 7, 9, 10, 11, 11, 12, 11, 13, 20][i] }));
+        const w2 = XLSX.utils.aoa_to_sheet([h2, ...d2]); w2["!cols"] = [13, 16, 14, 12, 20, 30, 12].map((wch) => ({ wch }));
+        XLSX.utils.book_append_sheet(wb, w1, "Uploads"); XLSX.utils.book_append_sheet(wb, w2, "Uploaded Items");
+        XLSX.writeFile(wb, `uploaded-pick-lists-${stamp}.xlsx`);
+      } else {
+        const csv = [head, ...data].map((r) => r.map((c) => `"${String(c == null ? "" : c).replace(/"/g, '""')}"`).join(",")).join("\n");
+        const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" })); a.download = `uploaded-pick-lists-${stamp}.csv`; a.click();
+      }
+    } catch (e) { toast(e.message, "bad"); }
+  },
   async testphoto() {
     const sku = document.getElementById("t_sku").value.trim(), out = document.getElementById("t_out");
     if (!sku) return;
@@ -638,6 +701,7 @@ const act = {
     const payload = {
       date: document.getElementById("udate").value, type: document.getElementById("utype").value, warehouse: (document.getElementById("uwh") || { value: "" }).value.trim(),
       rows: rows.map((r) => ({ bin: get(r, "bin"), sku: get(r, "sku"), qty: get(r, "qty"), name: get(r, "name"), barcode: get(r, "barcode"), warehouse: get(r, "wh"), link: get(r, "link") })),
+      fileName: U.fname,
     };
     try {
       const r = await api("list-create", payload);
@@ -676,7 +740,7 @@ const act = {
     try {
       const r = await api("config-set", {
         warehouses: lines("s_wh"), types: lines("s_ty"),
-        imageSite: document.getElementById("s_site").value.trim(), imagePatterns: lines("s_pat"), imageRange: document.getElementById("s_rng").value.trim(),
+        imageSite: document.getElementById("s_site").value.trim(), scanPrefixes: document.getElementById("s_pref").value.split(",").map((x) => x.trim()).filter(Boolean), imagePatterns: lines("s_pat"), imageRange: document.getElementById("s_rng").value.trim(),
       });
       S.config = r; toast("Settings saved", "good"); tabSettings();
     } catch (e) { document.getElementById("uerr").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
