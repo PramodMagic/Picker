@@ -54,5 +54,7 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   ok(sh.j.binDone && sh.j.listDone, "short closes line");
   const r2 = (await call("report", { ids: [c2.id] }, a)).j.rows;
   ok(r2[0].status === "Short" && r2[0].shortQty === 2, "report shows Short");
+  ok((await call("list-edit", { id: c2.id, date: "2026-12-09", type: "DF Pick List", warehouse: "Pune" }, a)).s === 200 && (await call("lists", { warehouse: "Pune" }, a)).j.lists.length === 1, "edit list warehouse");
+  ok((await call("list-edit", { id: c2.id, date: "x", type: "T", warehouse: "W" }, ram)).s === 403, "edit admin only");
   ok((await call("list-delete", { id: c2.id }, a)).s === 200, "delete list");
 })();

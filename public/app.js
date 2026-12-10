@@ -575,7 +575,7 @@ async function loadReportTable() {
       ${S.rrows.map((r) => `<tr><td><b class="mono">${esc(plNo(r))}</b></td><td>${esc(r.warehouse)}</td><td>${esc(r.type)}</td><td>${chip(r.status)}</td>
         <td class="n">${r.bins}</td><td class="n">${r.units}</td><td class="n"><b style="color:var(--ok)">${r.pickedUnits}</b><span class="muted">/${r.units}</span></td>
         <td>${esc(fmtCreated(r.uploadedAt))}</td><td>${esc(r.uploadedBy)}</td>
-        <td style="white-space:nowrap"><button class="btn line sm" data-act="rtdl" data-id="${r.id}">⬇ Download</button> <button class="btn line sm" data-act="rtpending" data-id="${r.id}">📄 Pending</button></td></tr>`).join("")}</tbody></table>`;
+        <td style="white-space:nowrap"><button class="btn line sm" data-act="rtdl" data-id="${r.id}">⬇ Download</button> <button class="btn line sm" data-act="rtpending" data-id="${r.id}">📄 Pending</button> <button class="btn line sm" data-act="rtedit" data-id="${r.id}">✏ Edit</button> <button class="btn line sm" style="color:var(--bad)" data-act="rtdel" data-id="${r.id}">🗑 Delete</button></td></tr>`).join("")}</tbody></table>`;
   } catch (e) { box.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
 }
 
@@ -629,6 +629,32 @@ function openPhoto() {
 
 const act = {
   noop() {},
+  rtedit(el) {
+    const r = S.rrows.find((x) => x.id === el.dataset.id);
+    const bg = document.createElement("div"); bg.className = "sheet-bg"; bg.id = "editsheet";
+    bg.innerHTML = `<div class="sheet"><h3>Edit ${esc(plNo(r))}</h3>
+      <label>Date</label><input type="date" id="e_date" value="${esc(r.date)}">
+      <label>Pick list type</label><select id="e_type">${[...new Set([...S.config.types, r.type])].map((t) => `<option ${t === r.type ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
+      <label>Warehouse</label><input id="e_wh" value="${esc(r.warehouse)}">
+      <p class="muted">Items and pick progress stay as they are.</p><div id="e_err"></div>
+      <div class="row" style="margin-top:8px"><button class="btn line" data-act="editcancel">Cancel</button><button class="btn" data-act="editsave" data-id="${r.id}">Save</button></div></div>`;
+    document.body.appendChild(bg);
+  },
+  editcancel() { document.getElementById("editsheet").remove(); },
+  async editsave(el) {
+    const v = (id) => document.getElementById(id).value.trim();
+    try {
+      await api("list-edit", { id: el.dataset.id, date: v("e_date"), type: v("e_type"), warehouse: v("e_wh") });
+      document.getElementById("editsheet").remove();
+      const m = await api("me"); S.config = m.config;
+      toast("Saved", "good"); loadReportTable();
+    } catch (e) { document.getElementById("e_err").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+  },
+  async rtdel(el) {
+    const r = S.rrows.find((x) => x.id === el.dataset.id);
+    if (!confirm(`Delete ${plNo(r)} (${r.warehouse}, ${r.units} units, ${r.pickedUnits} picked)?\nThe pick list and all its pick data will be deleted permanently.`)) return;
+    try { await api("list-delete", { id: r.id }); toast("Deleted", "good"); loadReportTable(); } catch (e) { toast(e.message, "bad"); }
+  },
   rtfilter() { loadReportTable(); },
   async rtdl(el) { const r = S.rrows.find((x) => x.id === el.dataset.id); try { await downloadReport({ ids: [r.id] }, plNo(r)); } catch (e) { toast(e.message, "bad"); } },
   async rtpending(el) { const r = S.rrows.find((x) => x.id === el.dataset.id); try { await downloadReport({ ids: [r.id] }, plNo(r), true); } catch (e) { toast(e.message, "bad"); } },
