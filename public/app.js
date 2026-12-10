@@ -11,6 +11,8 @@ const store = {
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const norm = (s) => String(s == null ? "" : s).trim().toUpperCase();
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+const plNo = (r) => "PL" + String(r.date).replace(/-/g, "") + "-" + String(r.id).slice(-4).toUpperCase();
+const fmtCreated = (t) => new Date(t).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
 const fmtDate = (d) => { const [y, m, dd] = d.split("-"); return `${dd}-${m}-${y}`; };
 const IST = (t) => (t ? new Date(t).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", hour12: false }) : "");
 
@@ -190,6 +192,8 @@ async function viewHome() {
   // Sirf wahi warehouse dikhao jinki pick list hai; jinki open list hai wo pehle
   const info = {};
   lists.forEach((l) => { const w = (info[l.warehouse] = info[l.warehouse] || { open: 0 }); if (l.status !== "completed") w.open++; });
+  // Settings ki saari warehouse bhi dikhao (jinki list abhi nahi hai unpar "no list")
+  allowedWarehouses().forEach((w) => { if (!info[w]) info[w] = { open: 0 }; });
   const whs = Object.keys(info).sort((a, b) => (info[b].open > 0) - (info[a].open > 0) || a.localeCompare(b, undefined, { numeric: true }));
   if (!whs.length) { document.getElementById("lists").innerHTML = `<p class="muted center">No pick list yet. Ask the admin to upload one.</p>`; return; }
   let wh = S.wh || store.get("pl_wh");
@@ -197,7 +201,7 @@ async function viewHome() {
   if (!whs.includes(wh)) wh = "";
   S.wh = wh;
   document.getElementById("whcard").innerHTML = `<div class="card"><label style="margin-top:0">Select your warehouse</label>
-    <select id="whsel"><option value="" ${wh ? "" : "selected"}>— Select warehouse —</option>${whs.map((w) => `<option value="${esc(w)}" ${w === wh ? "selected" : ""}>${esc(w)} (${info[w].open} open)</option>`).join("")}</select></div>`;
+    <select id="whsel"><option value="" ${wh ? "" : "selected"}>— Select warehouse —</option>${whs.map((w) => `<option value="${esc(w)}" ${w === wh ? "selected" : ""}>${esc(w)} (${info[w].open ? info[w].open + " open" : "no open list"})</option>`).join("")}</select></div>`;
   document.getElementById("whsel").onchange = (e) => { S.wh = e.target.value; store.set("pl_wh", S.wh); show(); };
   const card = (l) => `<button class="item" data-act="openlist" data-id="${l.id}">
       <div class="t"><span>${esc(l.type)}</span><span class="chip ${l.status === "completed" ? "done" : "partial"}">${l.status === "completed" ? "Complete" : "Open"}</span></div>
@@ -548,20 +552,40 @@ function tabSettings() {
 }
 
 function tabReport() {
-  document.getElementById("atab").innerHTML = `<div class="card"><h2>Report (one Excel)</h2>
-    <p class="muted" style="margin-top:0">One row per bin / SKU: required, picked, pending, who picked it and when.</p>
-    <div class="row"><div><label>From date</label><input type="date" id="r_from"></div><div><label>To date</label><input type="date" id="r_to"></div></div>
+  document.getElementById("atab").innerHTML = `<div class="card"><h2>Report</h2>
+    <div class="row"><div><label style="margin-top:0">From date</label><input type="date" id="r_from"></div><div><label style="margin-top:0">To date</label><input type="date" id="r_to"></div></div>
     <label>Warehouse</label><select id="r_wh"><option value="">All</option>${S.config.warehouses.map((w) => `<option>${esc(w)}</option>`).join("")}</select>
-    <button class="btn block" style="margin-top:14px" data-act="dlreport">⬇ Download pick report</button>
-    <button class="btn line block" style="margin-top:10px" data-act="dluploads">⬇ Uploaded pick lists (who uploaded what)</button><div id="uerr"></div><div id="rsum"></div></div>`;
+    <div class="row" style="margin-top:14px"><button class="btn" data-act="rtfilter">Show</button>
+    <button class="btn line" data-act="dlreport">⬇ All items (Excel)</button>
+    <button class="btn line" data-act="dluploads">⬇ Upload log (Excel)</button></div>
+    <div id="uerr"></div><div id="rsum"></div></div>
+    <div class="card" style="padding:0"><div class="tablewrap" id="rtable"><p class="muted center">Loading…</p></div></div>`;
+  loadReportTable();
 }
 
-async function downloadReport(filter, nameHint) {
-  const { rows } = await api("report", filter);
-  if (!rows.length) { toast("No data for this filter", "bad"); return null; }
+async function loadReportTable() {
+  const v = (id) => document.getElementById(id).value;
+  const box = document.getElementById("rtable"); if (!box) return;
+  try {
+    const { rows } = await api("uploads", { from: v("r_from") || undefined, to: v("r_to") || undefined, warehouse: v("r_wh") || undefined });
+    S.rrows = rows.slice().reverse();
+    if (!rows.length) { box.innerHTML = `<p class="muted center">No pick lists for this filter.</p>`; return; }
+    const chip = (st) => `<span class="chip ${st === "Completed" ? "done" : st === "Partial" ? "partial" : "pending"}">${st}</span>`;
+    box.innerHTML = `<table class="rt"><thead><tr><th>Pick list no.</th><th>Warehouse</th><th>Type</th><th>Status</th><th class="n">Bins</th><th class="n">Items</th><th class="n">Scanned</th><th>Created</th><th>Uploaded by</th><th>Actions</th></tr></thead><tbody>
+      ${S.rrows.map((r) => `<tr><td><b class="mono">${esc(plNo(r))}</b></td><td>${esc(r.warehouse)}</td><td>${esc(r.type)}</td><td>${chip(r.status)}</td>
+        <td class="n">${r.bins}</td><td class="n">${r.units}</td><td class="n"><b style="color:var(--ok)">${r.pickedUnits}</b><span class="muted">/${r.units}</span></td>
+        <td>${esc(fmtCreated(r.uploadedAt))}</td><td>${esc(r.uploadedBy)}</td>
+        <td style="white-space:nowrap"><button class="btn line sm" data-act="rtdl" data-id="${r.id}">⬇ Download</button> <button class="btn line sm" data-act="rtpending" data-id="${r.id}">📄 Pending</button></td></tr>`).join("")}</tbody></table>`;
+  } catch (e) { box.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+
+async function downloadReport(filter, nameHint, pendingOnly) {
+  let { rows } = await api("report", filter);
+  if (pendingOnly) rows = rows.filter((r) => r.status === "Pending" || r.status === "Partial");
+  if (!rows.length) { toast(pendingOnly ? "Nothing pending in this list" : "No data for this filter", pendingOnly ? "good" : "bad"); return null; }
   const head = ["Date", "Pick List", "Warehouse", "List Status", "Bin", "SKU", "Product", "Required Qty", "Picked Qty", "Pending Qty", "Short Qty", "Status", "Picked By", "Picked At (IST)", "Method"];
   const data = rows.map((r) => [fmtDate(r.date), r.type, r.warehouse, r.listStatus, r.bin, r.sku, r.name, r.required, r.picked, r.pending, r.shortQty, r.status, r.by, IST(r.at), r.method]);
-  const fname = `pick-report-${nameHint || new Date().toISOString().slice(0, 10)}`;
+  const fname = `${pendingOnly ? "pending" : "pick-report"}-${nameHint || new Date().toISOString().slice(0, 10)}`;
   if (window.XLSX) {
     const ws = XLSX.utils.aoa_to_sheet([head, ...data]);
     ws["!cols"] = head.map((h, i) => ({ wch: [11, 16, 14, 11, 10, 20, 28, 9, 9, 9, 9, 9, 12, 20, 9][i] }));
@@ -605,22 +629,25 @@ function openPhoto() {
 
 const act = {
   noop() {},
+  rtfilter() { loadReportTable(); },
+  async rtdl(el) { const r = S.rrows.find((x) => x.id === el.dataset.id); try { await downloadReport({ ids: [r.id] }, plNo(r)); } catch (e) { toast(e.message, "bad"); } },
+  async rtpending(el) { const r = S.rrows.find((x) => x.id === el.dataset.id); try { await downloadReport({ ids: [r.id] }, plNo(r), true); } catch (e) { toast(e.message, "bad"); } },
   async dluploads() {
     const v = (id) => document.getElementById(id).value;
     const f = { from: v("r_from") || undefined, to: v("r_to") || undefined, warehouse: v("r_wh") || undefined };
     try {
       const { rows } = await api("uploads", f);
       if (!rows.length) return toast("No uploads for this filter", "bad");
-      const head = ["Uploaded At (IST)", "Uploaded By", "File Name", "Pick List Date", "Pick List Type", "Warehouse", "Bins", "SKU Lines", "Total Units", "Rows Skipped", "Picked Units", "Pending Units", "Bins Closed", "Status", "Completed At (IST)"];
-      const data = rows.map((r) => [IST(r.uploadedAt), r.uploadedBy, r.fileName, fmtDate(r.date), r.type, r.warehouse, r.bins, r.lines, r.units, r.skipped, r.pickedUnits, r.pendingUnits, r.doneBins, r.status, IST(r.completedAt)]);
+      const head = ["Pick List No.", "Uploaded At (IST)", "Uploaded By", "File Name", "Pick List Date", "Pick List Type", "Warehouse", "Bins", "SKU Lines", "Total Units", "Rows Skipped", "Picked Units", "Pending Units", "Bins Closed", "Status", "Completed At (IST)"];
+      const data = rows.map((r) => [plNo(r), IST(r.uploadedAt), r.uploadedBy, r.fileName, fmtDate(r.date), r.type, r.warehouse, r.bins, r.lines, r.units, r.skipped, r.pickedUnits, r.pendingUnits, r.doneBins, r.status, IST(r.completedAt)]);
       const stamp = new Date().toISOString().slice(0, 10);
       if (window.XLSX) {
         const items = (await api("report", f)).rows;
-        const h2 = ["Pick List Date", "Pick List Type", "Warehouse", "Bin", "SKU", "Product", "Required Qty"];
-        const d2 = items.map((r) => [fmtDate(r.date), r.type, r.warehouse, r.bin, r.sku, r.name, r.required]);
+        const h2 = ["Pick List No.", "Pick List Date", "Pick List Type", "Warehouse", "Bin", "SKU", "Product", "Required Qty"];
+        const d2 = items.map((r) => [plNo(r), fmtDate(r.date), r.type, r.warehouse, r.bin, r.sku, r.name, r.required]);
         const wb = XLSX.utils.book_new();
-        const w1 = XLSX.utils.aoa_to_sheet([head, ...data]); w1["!cols"] = head.map((x, i) => ({ wch: [20, 14, 26, 13, 16, 14, 7, 9, 10, 11, 11, 12, 11, 13, 20][i] }));
-        const w2 = XLSX.utils.aoa_to_sheet([h2, ...d2]); w2["!cols"] = [13, 16, 14, 12, 20, 30, 12].map((wch) => ({ wch }));
+        const w1 = XLSX.utils.aoa_to_sheet([head, ...data]); w1["!cols"] = head.map((x, i) => ({ wch: [18, 20, 14, 26, 13, 16, 14, 7, 9, 10, 11, 11, 12, 11, 13, 20][i] }));
+        const w2 = XLSX.utils.aoa_to_sheet([h2, ...d2]); w2["!cols"] = [18, 13, 16, 14, 12, 20, 30, 12].map((wch) => ({ wch }));
         XLSX.utils.book_append_sheet(wb, w1, "Uploads"); XLSX.utils.book_append_sheet(wb, w2, "Uploaded Items");
         XLSX.writeFile(wb, `uploaded-pick-lists-${stamp}.xlsx`);
       } else {

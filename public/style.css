@@ -86,3 +86,9 @@ th{color:var(--mute);font-size:12px;text-transform:uppercase}
 
 .zoombar{position:absolute;left:10px;right:10px;bottom:34px;display:flex;align-items:center;gap:8px;background:rgba(0,0,0,.5);border-radius:99px;padding:6px 12px;color:#fff}
 .zoombar input{flex:1;padding:0;border:0;height:24px;accent-color:#fff}
+
+.rt{min-width:880px}
+.rt th,.rt td{padding:12px 12px;white-space:nowrap}
+.rt th{background:#f9fafb;font-size:11px;letter-spacing:.05em}
+.rt .n{text-align:right}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace}
