@@ -336,7 +336,8 @@ function startPick(d) {
   S.P = { d, lines: d.lines, queue: null, order, binDone: !order.length, listDone: false, manual: true, cam: false, skipped: new Set() };
   S.view = "pick"; clearTimer(); render(); window.scrollTo(0, 0);
 }
-const curLine = () => S.P.lines[S.P.order[0]];
+// Remark filter mein lines ka index (l.i) original bin ke hisaab se hota hai, isliye position se nahi, l.i se dhundo
+const curLine = () => S.P.lines.find((l) => l.i === S.P.order[0]);
 
 function viewPick() {
   const P = S.P, d = P.d;
