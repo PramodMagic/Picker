@@ -247,6 +247,22 @@ async function viewGroup() {
 }
 
 /* ================= Bins (pick list ke andar) ================= */
+// Bin dhoondhna: poora naam, ya aakhri characters (jaise E3C2), ya naam ka koi hissa. '-' aur space ignore.
+const binKey = (x) => norm(x).replace(/[^A-Z0-9]/g, "");
+function binMatches(t) {
+  const q = binKey(t), open = ((S.cur && S.cur.bins) || []).filter((b) => b.state !== "done");
+  if (!q) return open;
+  const exact = open.filter((b) => binKey(b.name) === q);
+  if (exact.length) return exact;
+  const ends = open.filter((b) => binKey(b.name).endsWith(q));
+  return ends.length ? ends : open.filter((b) => binKey(b.name).includes(q));
+}
+function binSelHtml(q) {
+  const m = binMatches(q);
+  return `<option value="">— ${q.trim() ? m.length + " match" + (m.length === 1 ? "" : "es") : "Select bin (" + m.length + " pending)"} —</option>` +
+    m.map((b) => { const use = b.busy && !b.mine; return `<option value="${esc(b.name)}" ${use ? "disabled" : ""}>${esc(b.name)} · ${b.units - b.pickedUnits} units left${use ? " (in use)" : ""}</option>`; }).join("");
+}
+
 async function viewBins(keep) {
   const isAdmin = S.user.role === "admin";
   if (!keep) {
@@ -277,6 +293,7 @@ async function viewBins(keep) {
   const needRk = !isAdmin && S.rkOpts.length > 0 && !S.rk;
   const remDone = !!rkShow() && d.bins.length > 0 && L.doneBins === d.bins.length;
   const keepFocus = document.activeElement && document.activeElement.id === "binman";
+  const oldBin = document.getElementById("binman"), typedBin = oldBin ? oldBin.value : "";
   $app.innerHTML = `${topbar(L.type, true)}<main>
     <div class="card">
       <div class="row"><div><b>${esc(L.warehouse)}</b><div class="muted">${fmtDate(L.date)}</div>${rkShow() ? `<div style="margin-top:6px">${remarkBadge(rkShow(), true)}</div>` : ""}</div>
@@ -288,7 +305,8 @@ async function viewBins(keep) {
     ${needRk ? `<p class="muted center">Select a remark to see its bins.</p>` : ""}
     ${needRk ? "" : `${L.status === "completed" ? `<div class="card center"><div class="big-ok">🎉</div><b>Everything is picked. The pick list was completed automatically.</b></div>` : ""}
     ${!isAdmin && L.status !== "completed" ? `<div class="card"><button class="btn block" data-act="scanbin">📷 Scan bin</button>
-      <div class="row" style="margin-top:10px"><input id="binman" placeholder="Or type the bin name" autocapitalize="characters" autocomplete="off"><button class="btn ghost auto" data-act="binmanual">Open</button></div></div>` : ""}
+      <label>Select bin</label><select id="binsel">${binSelHtml(typedBin)}</select>
+      <div class="row" style="margin-top:10px"><input id="binman" placeholder="Or type bin name / last characters" autocapitalize="characters" autocomplete="off" value="${esc(typedBin)}"><button class="btn ghost auto" data-act="binmanual">Open</button></div></div>` : ""}
     <div class="stats"><div class="stat"><b>${pendingBins}</b><span>Bins left</span></div><div class="stat"><b>${L.doneBins}</b><span>Bins closed</span></div><div class="stat"><b>${L.totalUnits - L.pickedUnits}</b><span>Units left</span></div></div>
     <div class="card"><label style="margin-top:0">View bins</label><select id="binfilter"><option value="" ${!filter ? "selected" : ""}>— Select —</option><option value="pending" ${filter === "pending" ? "selected" : ""}>Pending</option><option value="done" ${filter === "done" ? "selected" : ""}>Completed (closed)</option><option value="all" ${filter === "all" ? "selected" : ""}>All</option></select></div>
     <div class="bins">${bins.map((b) => {
@@ -303,7 +321,13 @@ async function viewBins(keep) {
   if (rsel) rsel.onchange = () => { S.rk = rsel.value; S.binFilter = ""; viewBins(true); };
   const bf = document.getElementById("binfilter"); if (bf) bf.onchange = () => { S.binFilter = bf.value; viewBins(true); };
   const bm = document.getElementById("binman");
-  if (bm) { bm.addEventListener("keydown", (e) => { if (e.key === "Enter") act.binmanual(); }); if (keepFocus) bm.focus(); }
+  if (bm) {
+    bm.addEventListener("keydown", (e) => { if (e.key === "Enter") act.binmanual(); });
+    bm.addEventListener("input", () => { const bs = document.getElementById("binsel"); if (bs) bs.innerHTML = binSelHtml(bm.value); });
+    if (keepFocus) { bm.focus(); try { bm.setSelectionRange(bm.value.length, bm.value.length); } catch (e) {} }
+  }
+  const bsel = document.getElementById("binsel");
+  if (bsel) bsel.onchange = () => { if (bsel.value) openBin(bsel.value); };
 }
 
 function binScanSheet() {
@@ -379,9 +403,8 @@ function renderCard() {
     ${L.name ? `<div class="pname">${esc(L.name)}</div>` : ""}
     <button class="btn ghost sm" style="margin:10px 0 2px" data-act="photo">🖼 Tap to view product photo</button>
     <div class="qty">${remaining} <small>${L.picked ? `left (${L.picked}/${L.qty} done)` : "to pick"}</small></div>
-    ${P.manual ? `<div class="row" style="margin-top:14px"><input id="mancode" placeholder="Type SKU / barcode" autocapitalize="characters" autocomplete="off" autocorrect="off"><button class="btn auto" data-act="manualgo">Check</button></div>` :
-      `<button class="btn line block" style="margin-top:14px" data-act="showmanual">Cannot scan? Enter manually</button>`}
-    <button class="btn ghost block" style="margin-top:10px" data-act="${P.cam ? "stopcam" : "startcam"}">${P.cam ? "✖ Close camera" : "📷 Scan with camera"}</button>
+    <button class="btn ok block" style="margin-top:14px" data-act="pickdirect">✅ Pick this item</button>
+    <button class="btn ghost block" style="margin-top:10px" data-act="${P.cam ? "stopcam" : "startcam"}">${P.cam ? "✖ Close camera" : "📷 Scan with camera (optional)"}</button>
     <div class="row" style="margin-top:10px">${P.cam ? `<button class="btn line sm" data-act="torch">🔦 Torch</button>` : ""}
       <button class="btn line sm" data-act="skip">⏭ Skip (do later)</button>
       <button class="btn line sm" data-act="short" style="color:var(--bad)">Not found</button></div>
@@ -395,7 +418,10 @@ function renderCard() {
   const sec = (t, arr, tag) => arr.length ? `<h2 style="margin:14px 0 4px">${t} (${arr.length})</h2><div class="queue">${arr.map((l) => row(l, tag)).join("")}</div>` : "";
   q.innerHTML = `<h2>Items in this bin</h2><div class="card" style="padding-top:2px">${sec("Pending", pend)}${sec("Skipped — still pending", skp, "Skipped")}${sec("Done / not found", dn)}</div>`;
   const mc = document.getElementById("mancode");
-  if (mc) mc.addEventListener("keydown", (e) => { if (e.key === "Enter") act.manualgo(); });
+  if (mc) {
+    mc.addEventListener("keydown", (e) => { if (e.key === "Enter") act.manualgo(); });
+    mc.addEventListener("focus", () => mc.select()); // dusra code type karna ho to seedha overwrite
+  }
 }
 
 // Physical label par prefix (jaise STK01) ho sakta hai - upload wali SKU mein nahi hota
@@ -778,20 +804,25 @@ const act = {
   scanbin() { binScanSheet(); },
   closebinsheet() { closeBinSheet(); },
   openbin(el) { openBin(el.dataset.bin); },
-  binmanual() { const v = document.getElementById("binman").value.trim(); if (!v) return toast("Enter a bin name", "bad"); openBin(v); },
+  binmanual() {
+    const v = document.getElementById("binman").value.trim(); if (!v) return toast("Enter a bin name", "bad");
+    const m = binMatches(v);
+    if (m.length === 1) return openBin(m[0].name);
+    if (m.length > 1) return toast(`${m.length} bins match "${v}" — choose one from the Select bin list`, "bad");
+    openBin(v); // koi match nahi: server saaf message dega (not in list / already closed)
+  },
   copy(el) { copyText(el.dataset.t); },
   torch() { Scan.toggleTorch(); },
   showmanual() { S.P.manual = true; renderCard(); const m = document.getElementById("mancode"); if (m) m.focus(); },
-  manualgo() { const m = document.getElementById("mancode"); const v = m.value.trim(); if (!v) return toast("Enter SKU / barcode", "bad"); m.value = ""; onItemCode(v, "manual"); },
+  pickdirect() { const L = curLine(); if (L) onItemCode(L.sku, "manual"); }, // scan zaroori nahi: SKU apne aap bhar jata hai
+  manualgo() { const m = document.getElementById("mancode"); const v = m.value.trim(); if (!v) return toast("Enter SKU / barcode", "bad"); onItemCode(v, "manual"); },
   skip() {
     const P = S.P, i = P.order[0];
-    if (P.order.length < 2 || P.order.every((x) => x === i || P.skipped.has(x))) {
-      // koi aur item nahi bacha jise pehle karna ho
-      if (P.order.length < 2) return toast("This is the last pending item in this bin", "bad");
-    }
+    if (P.order.length < 2) return toast("This is the last pending item in this bin", "bad");
+    // Current item ko skip mark karke sabse peeche bhej do; agla item aage aa jata hai.
+    // Sab skip ho chuke hon to bhi ghoomta rehta hai (pehla skipped item dobara aata hai).
     P.skipped.add(i);
-    // Skip kiye hue items peeche, baaki aage
-    P.order = [...P.order.filter((x) => !P.skipped.has(x)), ...P.order.filter((x) => P.skipped.has(x))];
+    P.order = [...P.order.slice(1), i];
     renderCard(); window.scrollTo(0, 0);
     toast("Skipped. It stays in Pending below.", "");
   },
