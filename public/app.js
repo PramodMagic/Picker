@@ -421,7 +421,7 @@ function renderCard() {
       <div class="sku" id="skutext" data-act="photo">${esc(L.sku)}</div>${L.remark ? `<div style="margin-top:8px">${remarkBadge(L.remark, true)}</div>` : ""}</div>
       <button class="btn ghost sm auto" data-act="copy" data-t="${esc(L.sku)}">Copy</button></div>
     ${L.name ? `<div class="pname">${esc(L.name)}</div>` : ""}
-    <button class="btn ghost sm" style="margin:10px 0 2px" data-act="photo">🖼 Tap to view product photo</button>
+    <div id="inlinephoto" class="center muted" style="margin:10px 0 2px;min-height:60px;display:flex;align-items:center;justify-content:center">Loading photo…</div>
     <div class="qty">${remaining} <small>${L.picked ? `left (${L.picked}/${L.qty} done)` : "to pick"}</small></div>
     <button class="btn ok block" style="margin-top:14px" data-act="pickdirect">✅ Pick this item</button>
     <button class="btn ghost block" style="margin-top:10px" data-act="${P.cam ? "stopcam" : "startcam"}">${P.cam ? "✖ Close camera" : "📷 Scan with camera (optional)"}</button>
@@ -429,6 +429,25 @@ function renderCard() {
       <button class="btn line sm" data-act="skip">⏭ Skip (do later)</button>
       <button class="btn line sm" data-act="short" style="color:var(--bad)">Not found</button></div>
   </div>`;
+  // Photo seedha card par dikhao (tap karne par bada). Agla item ki photo bhi peeche se load kar lo.
+  const photoOn = (S.config.imagePatterns || []).length || S.config.imageSite || L.link || S.config.googlePhotos;
+  const ip = document.getElementById("inlinephoto");
+  if (ip) {
+    if (!photoOn) ip.remove();
+    else Photos.get(L.sku, L.name, L.link).then((urls) => {
+      const box = document.getElementById("inlinephoto");
+      if (!box || !S.P || curLine() !== L) return;
+      if (!urls.length) { box.style.minHeight = "0"; box.textContent = "No photo found for this SKU"; return; }
+      box.className = ""; box.style.minHeight = "0"; box.innerHTML = "";
+      const img = new Image();
+      img.alt = L.sku; img.referrerPolicy = "no-referrer"; img.dataset.act = "photo";
+      img.style.cssText = "max-width:100%;max-height:240px;object-fit:contain;border-radius:12px;background:#f3f5f9;cursor:zoom-in;display:block;margin:0 auto";
+      img.onerror = () => { box.className = "center muted"; box.textContent = "Photo could not load"; };
+      img.src = urls[0]; box.appendChild(img);
+    });
+    const nxt = P.lines.find((l) => l.i === P.order[1]);
+    if (photoOn && nxt) Photos.get(nxt.sku, nxt.name, nxt.link);
+  }
   const isDone = (l) => l.picked >= l.qty || l.short;
   const row = (l, tag) => {
     const d = isDone(l), cur = !d && l.i === P.order[0];
