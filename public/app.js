@@ -68,9 +68,88 @@ async function copyText(t) {
   toast("Copied: " + t, "good");
 }
 
+
+/* ================= Icons ================= */
+const IC = {
+  back: '<polyline points="15 18 9 12 15 6"/>', left: '<polyline points="15 18 9 12 15 6"/>', right: '<polyline points="9 18 15 12 9 6"/>',
+  camera: '<path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/>',
+  check: '<polyline points="20 6 9 17 4 12"/>',
+  skip: '<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/>',
+  alert: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
+  copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/>',
+  zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+  x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+  download: '<path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+  trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6M14 11v6M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/>',
+  scan: '<path d="M8 3H5a2 2 0 00-2 2v3M21 8V5a2 2 0 00-2-2h-3M16 21h3a2 2 0 002-2v-3M3 16v3a2 2 0 002 2h3"/><line x1="7" y1="12" x2="17" y2="12"/>',
+  logout: '<path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>',
+  box: '<path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/><polyline points="3.27 6.96 12 12.01 20.77 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
+};
+const ic = (n, sz) => `<svg class="ic" width="${sz || 20}" height="${sz || 20}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n] || ""}</svg>`;
+
+/* ================= Photo gallery (swipe / arrows / dots / thumbs) ================= */
+// urls: product ki saari photos. o.big = fullscreen viewer, o.thumbs = neeche chhoti photos, o.start = pehli photo ka number, o.onTap(i)
+function galleryEl(urls, o) {
+  o = o || {};
+  const g = document.createElement("div");
+  g.className = "gal";
+  g.innerHTML = `<div class="gal-track" tabindex="0" role="group" aria-label="Product photos"></div><span class="gal-count"></span>
+    <button class="gal-nav prev" aria-label="Previous photo">${ic("left", 22)}</button><button class="gal-nav next" aria-label="Next photo">${ic("right", 22)}</button><div class="gal-dots"></div>${o.thumbs ? `<div class="gal-thumbs"></div>` : ""}`;
+  const track = g.querySelector(".gal-track"), cnt = g.querySelector(".gal-count"), dots = g.querySelector(".gal-dots"), thumbs = g.querySelector(".gal-thumbs");
+  const slides = []; // { s: slide, t: thumb }
+  let cur = 0, raf = 0;
+  const idx = () => Math.max(0, Math.min(slides.length - 1, Math.round(track.scrollLeft / (track.clientWidth || 1))));
+  function paint() {
+    const n = slides.length;
+    g.classList.toggle("multi", n > 1);
+    cnt.style.display = n > 1 ? "" : "none"; dots.style.display = n > 1 ? "" : "none";
+    if (thumbs) thumbs.style.display = n > 1 ? "" : "none";
+    cnt.textContent = `${cur + 1} / ${n}`;
+    dots.innerHTML = n > 1 ? slides.map((_, i) => `<i class="${i === cur ? "on" : ""}"></i>`).join("") : "";
+    slides.forEach((x, i) => { if (x.t) x.t.classList.toggle("on", i === cur); });
+    if (slides[cur] && slides[cur].t && thumbs) { try { slides[cur].t.scrollIntoView({ inline: "center", block: "nearest" }); } catch (e) {} }
+  }
+  function go(i, smooth) {
+    i = Math.max(0, Math.min(slides.length - 1, i));
+    track.scrollTo({ left: i * track.clientWidth, behavior: smooth === false ? "auto" : "smooth" });
+    cur = i; paint();
+  }
+  function add(u) {
+    const s = document.createElement("div"); s.className = "gal-slide skel";
+    const img = new Image();
+    img.alt = ""; img.referrerPolicy = "no-referrer"; img.decoding = "async"; img.draggable = false;
+    const entry = { s, t: null };
+    img.onload = () => s.classList.remove("skel");
+    img.onerror = () => { // jo photo load na ho use hata do
+      const i = slides.indexOf(entry); if (i < 0) return;
+      s.remove(); if (entry.t) entry.t.remove(); slides.splice(i, 1);
+      if (cur >= slides.length) cur = Math.max(0, slides.length - 1);
+      if (!slides.length) g.dispatchEvent(new CustomEvent("empty")); else paint();
+    };
+    img.addEventListener("click", () => o.onTap && o.onTap(slides.indexOf(entry)));
+    img.src = u; s.appendChild(img); track.appendChild(s);
+    if (thumbs) {
+      const b = document.createElement("button"); b.className = "gal-th"; b.type = "button"; b.setAttribute("aria-label", "Photo");
+      const ti = new Image(); ti.src = u; ti.alt = ""; ti.referrerPolicy = "no-referrer"; b.appendChild(ti);
+      b.onclick = () => go(slides.indexOf(entry)); thumbs.appendChild(b); entry.t = b;
+    }
+    slides.push(entry);
+  }
+  urls.forEach(add);
+  track.addEventListener("scroll", () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { const i = idx(); if (i !== cur) { cur = i; paint(); } }); }, { passive: true });
+  track.addEventListener("keydown", (e) => { if (e.key === "ArrowRight") { go(cur + 1); e.preventDefault(); } else if (e.key === "ArrowLeft") { go(cur - 1); e.preventDefault(); } });
+  g.querySelector(".prev").onclick = (e) => { e.stopPropagation(); go(cur - 1); };
+  g.querySelector(".next").onclick = (e) => { e.stopPropagation(); go(cur + 1); };
+  g.go = go; g.count = () => slides.length; g.index = () => cur;
+  paint();
+  if (o.start) requestAnimationFrame(() => go(o.start, false));
+  return g;
+}
+
 function topbar(title, back) {
-  return `<div class="top">${back ? `<button class="back" data-act="back" aria-label="Back">←</button>` : ""}<h1>${esc(title)}</h1>
-  ${S.user ? `<span class="who">${esc(S.user.name)}</span><button class="tbtn" data-act="logout">Logout</button>` : ""}</div>`;
+  return `<div class="top">${back ? `<button class="back" data-act="back" aria-label="Back">${ic("back", 22)}</button>` : `<span class="brand">${ic("box", 18)}</span>`}<h1>${esc(title)}</h1>
+  ${S.user ? `<span class="who">${esc(S.user.name)}</span><button class="tbtn" data-act="logout" aria-label="Logout">${ic("logout", 18)}<span class="lbl">Logout</span></button>` : ""}</div>`;
 }
 
 function clearTimer() { if (S.timer) { clearInterval(S.timer); S.timer = null; } }
@@ -130,7 +209,7 @@ const Scan = {
     const old = host.querySelector(".zoombar"); if (old) old.remove();
     const z = this.zoom, bar = document.createElement("div");
     bar.className = "zoombar";
-    bar.innerHTML = `<span>🔍</span><input type="range" min="${z.min()}" max="${z.max()}" step="${z.step() || 0.1}" value="${z.value() || z.min()}"><span>+</span>`;
+    bar.innerHTML = `<span>−</span><input type="range" min="${z.min()}" max="${z.max()}" step="${z.step() || 0.1}" value="${z.value() || z.min()}"><span>+</span>`;
     bar.querySelector("input").oninput = (e) => { try { z.apply(parseFloat(e.target.value)); } catch (x) {} };
     host.appendChild(bar);
   },
@@ -169,13 +248,13 @@ function go(view, extra) { Scan.stop(); clearTimer(); S.view = view; Object.assi
 /* ================= Login ================= */
 function viewLogin() {
   $app.innerHTML = `${topbar("Pick List Picker")}
-  <main><div class="card" style="margin-top:30px">
-    <h2>Login</h2>
-    <label>User ID</label><input id="lid" autocapitalize="none" autocomplete="username" autocorrect="off">
+  <main><div class="login"><div class="login-brand"><div class="logo">${ic("box", 34)}</div><h2>Pick List Picker</h2><p>Sign in to start picking</p></div>
+  <div class="card">
+    <label style="margin-top:0">User ID</label><input id="lid" autocapitalize="none" autocomplete="username" autocorrect="off">
     <label>Password</label><input id="lpw" type="password" autocomplete="current-password">
     <div id="lerr"></div>
-    <button class="btn block" style="margin-top:16px" data-act="login">Login</button>
-  </div></main>`;
+    <button class="btn lg block" style="margin-top:18px" data-act="login">Login</button>
+  </div></div></main>`;
   const enter = (e) => { if (e.key === "Enter") act.login(); };
   document.getElementById("lid").addEventListener("keydown", enter);
   document.getElementById("lpw").addEventListener("keydown", enter);
@@ -242,7 +321,7 @@ async function viewGroup() {
       <h2>Warehouses in this upload</h2>
       ${mine.map((l) => `<button class="item" data-act="openlist" data-id="${l.id}"><div class="t"><span>${esc(l.warehouse)}</span><span class="chip ${l.status === "completed" ? "done" : "partial"}">${l.status === "completed" ? "Completed" : "Open"}</span></div>
         <div class="muted">${l.pickedUnits}/${l.totalUnits} units · ${l.doneBins}/${l.bins} bins closed</div><div class="s"><div class="bar"><i style="width:${pct(l.pickedUnits, l.totalUnits)}%"></i></div></div></button>`).join("")}
-      <button class="btn bad block" style="margin-top:14px" data-act="groupdel" data-id="${r.id}">🗑 Delete this whole upload</button></main>`;
+      <button class="btn bad block" style="margin-top:14px" data-act="groupdel" data-id="${r.id}">${ic("trash", 18)} Delete this whole upload</button></main>`;
   } catch (e) { $app.innerHTML = `${topbar(r.type, true)}<main><div class="err">${esc(e.message)}</div></main>`; }
 }
 
@@ -324,7 +403,7 @@ async function viewBins(keep) {
     ${S.rkOpts.length ? `<div class="card"><label style="margin-top:0">Select remark</label><select id="rmsel"><option value="" ${S.rk ? "" : "selected"}>— Select remark —</option><option value="__ALL__" ${S.rk === "__ALL__" ? "selected" : ""}>All remarks</option>${S.rkOpts.map((o) => `<option value="${esc(o.key)}" ${o.key === S.rk ? "selected" : ""}>${esc(o.name)} (${o.left ? o.left + " units left" : "all picked"})</option>`).join("")}</select></div>` : ""}
     ${needRk ? `<p class="muted center">Select a remark to see its bins.</p>` : ""}
     ${needRk ? "" : `${L.status === "completed" ? `<div class="card center"><div class="big-ok">🎉</div><b>Everything is picked. The pick list was completed automatically.</b></div>` : ""}
-    ${!isAdmin && L.status !== "completed" ? nextBinsHtml() + `<div class="card"><button class="btn block" data-act="scanbin">📷 Scan bin</button>
+    ${!isAdmin && L.status !== "completed" ? nextBinsHtml() + `<div class="card"><button class="btn lg block" data-act="scanbin">${ic("scan", 22)} Scan bin</button>
       <label>Select bin</label><select id="binsel">${binSelHtml(typedBin)}</select>
       <div class="row" style="margin-top:10px"><input id="binman" placeholder="Or type bin name / last characters" autocapitalize="characters" autocomplete="off" value="${esc(typedBin)}"><button class="btn ghost auto" data-act="binmanual">Open</button></div><div id="binres">${binResHtml(typedBin)}</div></div>` : ""}
     <div class="stats"><div class="stat"><b>${pendingBins}</b><span>Bins left</span></div><div class="stat"><b>${L.doneBins}</b><span>Bins closed</span></div><div class="stat"><b>${L.totalUnits - L.pickedUnits}</b><span>Units left</span></div></div>
@@ -335,7 +414,7 @@ async function viewBins(keep) {
       return `<button class="bin ${cls}" data-act="${isAdmin ? "noop" : "openbin"}" data-bin="${esc(b.name)}"><b>${esc(b.name)}</b><div class="m">${b.pickedUnits}/${b.units} units · ${b.doneLines}/${b.lines} items</div>${chip}</button>`;
     }).join("") || (filter ? `<p class="muted">No bins in this view.</p>` : "")}</div>
     `}
-    ${isAdmin ? `<div class="row" style="margin-top:16px"><button class="btn line" data-act="listreport" data-id="${L.id}">⬇ Report for this list</button><button class="btn bad auto" data-act="listdelete" data-id="${L.id}">Delete</button></div>` : ""}
+    ${isAdmin ? `<div class="row" style="margin-top:16px"><button class="btn line" data-act="listreport" data-id="${L.id}">${ic("download", 18)} Report for this list</button><button class="btn bad auto" data-act="listdelete" data-id="${L.id}">${ic("trash", 18)} Delete</button></div>` : ""}
   </main>`;
   const rsel = document.getElementById("rmsel");
   if (rsel) rsel.onchange = () => { S.rk = rsel.value; S.binFilter = ""; viewBins(true); };
@@ -355,7 +434,7 @@ function binScanSheet() {
   bg.className = "sheet-bg"; bg.id = "binsheet";
   bg.innerHTML = `<div class="sheet"><h3>Scan the bin barcode</h3><p class="muted" style="margin:0 0 10px">Point the camera at the bin label</p>
     <div class="scanbox"><div id="reader"></div><div class="scanhint" id="shint">Starting camera…</div></div>
-    <div class="row"><button class="btn line" data-act="torch">🔦 Torch</button><button class="btn line" data-act="closebinsheet">Close</button></div></div>`;
+    <div class="row"><button class="btn line" data-act="torch">${ic("zap", 18)} Torch</button><button class="btn line" data-act="closebinsheet">Close</button></div></div>`;
   document.body.appendChild(bg);
   Scan.start("reader", (code) => {
     const b = S.cur.bins.find((x) => norm(x.name) === norm(code));
@@ -394,7 +473,7 @@ function viewPick() {
 
 function startItemScanner() {
   Scan.start("reader", (code) => onItemCode(code, "scan"))
-    .then(() => { const h = document.getElementById("shint"); if (h) h.textContent = "Hold 15-20 cm away, keep the barcode flat. Use the 🔍 slider to zoom."; })
+    .then(() => { const h = document.getElementById("shint"); if (h) h.textContent = "Hold 15-20 cm away, keep the barcode flat. Use the slider to zoom."; })
     .catch((e) => {
       const h = document.getElementById("shint"); if (h) h.textContent = "Camera did not start — type the code instead";
       toast("Camera did not start. Type the code instead.", "bad"); act.stopcam();
@@ -412,46 +491,45 @@ function renderCard() {
     q.innerHTML = ""; return;
   }
   const L = curLine(), total = P.lines.length, doneN = total - P.order.length;
-  if ((S.config.imagePatterns || []).length || S.config.imageSite || L.link || S.config.googlePhotos) Photos.get(L.sku, L.name, L.link); // photo pehle se load
   const remaining = L.qty - L.picked;
-  card.innerHTML = `<div class="card">
-    <div class="row"><span class="muted">Item ${doneN + 1} / ${total}</span><span class="muted" style="text-align:right">${P.order.length} left · tap an item below to select it</span></div>
-    <div class="bar" style="margin:6px 0 12px"><i style="width:${pct(doneN, total)}%"></i></div>
-    <div class="row" style="align-items:flex-start"><div><div class="muted" style="font-size:12px">SKU (tap to see photo)</div>
-      <div class="sku" id="skutext" data-act="photo">${esc(L.sku)}</div>${L.remark ? `<div style="margin-top:8px">${remarkBadge(L.remark, true)}</div>` : ""}</div>
-      <button class="btn ghost sm auto" data-act="copy" data-t="${esc(L.sku)}">Copy</button></div>
-    ${L.name ? `<div class="pname">${esc(L.name)}</div>` : ""}
-    <div id="inlinephoto" class="center muted" style="margin:10px 0 2px;min-height:60px;display:flex;align-items:center;justify-content:center">Loading photo…</div>
-    <div class="qty">${remaining} <small>${L.picked ? `left (${L.picked}/${L.qty} done)` : "to pick"}</small></div>
-    <button class="btn ok block" style="margin-top:14px" data-act="pickdirect">✅ Pick this item</button>
-    <button class="btn ghost block" style="margin-top:10px" data-act="${P.cam ? "stopcam" : "startcam"}">${P.cam ? "✖ Close camera" : "📷 Scan with camera (optional)"}</button>
-    <div class="row" style="margin-top:10px">${P.cam ? `<button class="btn line sm" data-act="torch">🔦 Torch</button>` : ""}
-      <button class="btn line sm" data-act="skip">⏭ Skip (do later)</button>
-      <button class="btn line sm" data-act="short" style="color:var(--bad)">Not found</button></div>
-  </div>`;
-  // Photo seedha card par dikhao (tap karne par bada). Agla item ki photo bhi peeche se load kar lo.
   const photoOn = (S.config.imagePatterns || []).length || S.config.imageSite || L.link || S.config.googlePhotos;
+  card.innerHTML = `<div class="card pickcard">
+    <div class="pc-head"><span class="pill">Item ${doneN + 1} of ${total}</span><span>${P.order.length} left</span></div>
+    <div class="bar"><i style="width:${pct(doneN, total)}%"></i></div>
+    <div class="sku-row"><div style="min-width:0"><div class="eyebrow">SKU</div>
+      <div class="sku" id="skutext" data-act="photo">${esc(L.sku)}</div>${L.remark ? `<div style="margin-top:8px">${remarkBadge(L.remark, true)}</div>` : ""}</div>
+      <button class="btn ghost sm auto" data-act="copy" data-t="${esc(L.sku)}">${ic("copy", 16)} Copy</button></div>
+    ${L.name ? `<div class="pname">${esc(L.name)}</div>` : ""}
+    ${photoOn ? `<div id="inlinephoto" class="photo-slot"><div class="photo-ph load">${ic("image", 18)} Loading photos…</div></div>` : ""}
+    <div class="qtybox"><div class="qty">${remaining}</div><div class="qty-l">${L.picked ? "left to pick" : "to pick"}<small>${L.picked ? `${L.picked} of ${L.qty} done` : `Quantity ${L.qty}`}</small></div></div>
+    <div class="minirow">
+      <button class="btn line" data-act="${P.cam ? "stopcam" : "startcam"}">${ic(P.cam ? "x" : "camera", 20)}<span>${P.cam ? "Close camera" : "Scan"}</span></button>
+      <button class="btn line" data-act="skip">${ic("skip", 20)}<span>Skip</span></button>
+      <button class="btn line warnb" data-act="short">${ic("alert", 20)}<span>Not found</span></button>
+    </div>
+    ${P.cam ? `<button class="btn line sm block" style="margin-top:8px" data-act="torch">${ic("zap", 16)} Torch</button>` : ""}
+    <p class="muted" style="margin:12px 0 0;text-align:center">Tap any item below to pick it first</p>
+  </div>
+  <div class="actionbar"><div class="in"><button class="btn ok lg block" data-act="pickdirect">${ic("check", 22)} Pick this item</button></div></div>`;
+  // Photos: product ki saari photos swipe karke dekho; tap karne par bada viewer. Agla item ki photos peeche se load.
   const ip = document.getElementById("inlinephoto");
   if (ip) {
-    if (!photoOn) ip.remove();
-    else Photos.get(L.sku, L.name, L.link).then((urls) => {
+    Photos.get(L.sku, L.name, L.link).then((urls) => {
       const box = document.getElementById("inlinephoto");
       if (!box || !S.P || curLine() !== L) return;
-      if (!urls.length) { box.style.minHeight = "0"; box.textContent = "No photo found for this SKU"; return; }
-      box.className = ""; box.style.minHeight = "0"; box.innerHTML = "";
-      const img = new Image();
-      img.alt = L.sku; img.referrerPolicy = "no-referrer"; img.dataset.act = "photo";
-      img.style.cssText = "max-width:100%;max-height:240px;object-fit:contain;border-radius:12px;background:#f3f5f9;cursor:zoom-in;display:block;margin:0 auto";
-      img.onerror = () => { box.className = "center muted"; box.textContent = "Photo could not load"; };
-      img.src = urls[0]; box.appendChild(img);
+      if (!urls.length) { box.innerHTML = `<div class="photo-ph">${ic("image", 18)} No photo found for this SKU</div>`; return; }
+      box.innerHTML = "";
+      const gal = galleryEl(urls, { onTap: (i) => openPhoto(i) });
+      gal.addEventListener("empty", () => { box.innerHTML = `<div class="photo-ph">${ic("image", 18)} Photo could not load</div>`; });
+      box.appendChild(gal);
     });
     const nxt = P.lines.find((l) => l.i === P.order[1]);
-    if (photoOn && nxt) Photos.get(nxt.sku, nxt.name, nxt.link);
+    if (nxt) Photos.get(nxt.sku, nxt.name, nxt.link);
   }
   const isDone = (l) => l.picked >= l.qty || l.short;
   const row = (l, tag) => {
     const d = isDone(l), cur = !d && l.i === P.order[0];
-    return `<div class="${d ? "d" : ""}" ${d ? "" : `data-act="selectline" data-i="${l.i}" style="cursor:pointer"`}><span>${cur ? "▶ " : ""}${esc(l.sku)}${l.short ? " (not found)" : ""}${l.remark ? " " + remarkBadge(l.remark) : ""}${tag ? ` <span class="chip partial">${tag}</span>` : ""}${l.name ? ` <span class="muted">· ${esc(l.name)}</span>` : ""}</span><span>${Math.min(l.picked, l.qty)}/${l.qty}</span></div>`;
+    return `<div class="qrow ${d ? "d" : ""} ${cur ? "cur" : ""}" ${d ? "" : `data-act="selectline" data-i="${l.i}"`}><span class="qmain"><span>${esc(l.sku)}${l.short ? " (not found)" : ""}</span>${l.remark ? remarkBadge(l.remark) : ""}${tag ? `<span class="chip partial">${tag}</span>` : ""}${l.name ? `<span class="muted">${esc(l.name)}</span>` : ""}</span><span class="qn">${Math.min(l.picked, l.qty)}/${l.qty}</span></div>`;
   };
   const pend = P.lines.filter((l) => !isDone(l) && !P.skipped.has(l.i)), skp = P.lines.filter((l) => !isDone(l) && P.skipped.has(l.i)), dn = P.lines.filter(isDone);
   const sec = (t, arr, tag) => arr.length ? `<h2 style="margin:14px 0 4px">${t} (${arr.length})</h2><div class="queue">${arr.map((l) => row(l, tag)).join("")}</div>` : "";
@@ -492,7 +570,7 @@ function onItemCode(code, method) {
     bg.innerHTML = `<div class="sheet" style="text-align:center"><div class="big-ok">❌</div><h3 style="color:var(--bad)">Wrong product</h3>
       <p class="muted" style="margin:6px 0">You scanned</p><div class="sku" style="user-select:none;font-size:20px">${esc(code)}</div>
       <p class="muted" style="margin:10px 0 6px">Selected item</p><div class="sku" style="user-select:none;font-size:20px">${esc(L.sku)}</div>
-      <button class="btn bad block" style="margin-top:16px" data-act="closewrong">OK</button></div>`;
+      <button class="btn bad lg block" style="margin-top:16px" data-act="closewrong">OK</button></div>`;
     document.body.appendChild(bg);
   }
 }
@@ -503,11 +581,11 @@ function openConfirm(code, method) {
   document.querySelectorAll(".toast").forEach((x) => x.remove());
   const bg = document.createElement("div");
   bg.className = "sheet-bg"; bg.id = "confirmsheet";
-  bg.innerHTML = `<div class="sheet"><h3>✅ Correct product</h3>
+  bg.innerHTML = `<div class="sheet"><h3 style="display:flex;align-items:center;gap:8px;color:var(--ok-d)">${ic("check", 22)} Correct product</h3>
     <div class="sku" style="user-select:none;font-size:22px">${esc(L.sku)}</div>${L.name ? `<div class="pname">${esc(L.name)}</div>` : ""}${L.remark ? `<div style="margin-top:6px">${remarkBadge(L.remark, true)}</div>` : ""}
     <p class="muted" style="margin:10px 0 0">How many did you pick? (needed: ${remaining})</p>
     <div class="stepper"><button data-act="qminus">−</button><b id="qn">${n}</b><button data-act="qplus">+</button></div>
-    <div class="row"><button class="btn line" data-act="cancelconfirm">Cancel</button><button class="btn ok" id="okbtn" data-act="okpick">OK, picked</button></div></div>`;
+    <div class="row"><button class="btn line lg" data-act="cancelconfirm">Cancel</button><button class="btn ok lg" id="okbtn" data-act="okpick">OK, picked</button></div></div>`;
   document.body.appendChild(bg);
   S.confirm = { n, max: remaining, code, method };
 }
@@ -599,7 +677,7 @@ async function tabLists() {
   const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
   const mapSel = (k, label, optional) => `<div><label>${label}${optional ? " (optional)" : ""}</label><select data-map="${k}">${optional ? `<option value="-1">— none —</option>` : ""}${(U.rows ? U.rows[0] : []).map((h, i) => `<option value="${i}" ${U.map[k] === i ? "selected" : ""}>${esc(h || "Column " + (i + 1))}</option>`).join("")}</select></div>`;
   document.getElementById("atab").innerHTML = `
-  <div class="card"><div class="row"><h2 style="margin:2px 0 10px">Upload a new pick list</h2><a class="btn ghost sm auto" style="text-decoration:none" href="/pick-list-template.xlsx" download="Pick list upload template.xlsx">⬇ Download template</a></div>
+  <div class="card"><div class="row"><h2 style="margin:2px 0 10px">Upload a new pick list</h2><a class="btn ghost sm auto" style="text-decoration:none" href="/pick-list-template.xlsx" download="Pick list upload template.xlsx">${ic("download", 16)} Download template</a></div>
     <p class="muted" style="margin:0 0 6px">Columns: sku, bin, qty, Warehouse, Remark (Remark is optional). Open the template to see an example row.</p>
     <div class="row"><div><label>Date</label><input type="date" id="udate" value="${today}"></div>
     <div><label>Pick list type</label><select id="utype">${cfg.types.map((t) => `<option>${esc(t)}</option>`).join("")}</select></div></div>
@@ -675,8 +753,8 @@ function tabReport() {
     <div class="row"><div><label style="margin-top:0">From date</label><input type="date" id="r_from"></div><div><label style="margin-top:0">To date</label><input type="date" id="r_to"></div></div>
     <label>Warehouse</label><select id="r_wh"><option value="">All</option>${S.config.warehouses.map((w) => `<option>${esc(w)}</option>`).join("")}</select>
     <div class="row" style="margin-top:14px"><button class="btn" data-act="rtfilter">Show</button>
-    <button class="btn line" data-act="dlreport">⬇ All items (Excel)</button>
-    <button class="btn line" data-act="dluploads">⬇ Upload log (Excel)</button></div>
+    <button class="btn line" data-act="dlreport">${ic("download", 16)} All items (Excel)</button>
+    <button class="btn line" data-act="dluploads">${ic("download", 16)} Upload log (Excel)</button></div>
     <div id="uerr"></div><div id="rsum"></div></div>
     <div class="card" style="padding:0"><div class="tablewrap" id="rtable"><p class="muted center">Loading…</p></div></div>`;
   loadReportTable();
@@ -694,7 +772,7 @@ async function loadReportTable() {
       ${S.rrows.map((r) => `<tr><td><b class="mono">${esc(plNo(r))}</b></td><td>${esc(r.warehouse)}</td><td>${esc(r.type)}</td><td>${chip(r.status)}</td>
         <td class="n">${r.bins}</td><td class="n">${r.units}</td><td class="n"><b style="color:var(--ok)">${r.pickedUnits}</b><span class="muted">/${r.units}</span></td>
         <td>${esc(fmtCreated(r.uploadedAt))}</td><td>${esc(r.uploadedBy)}</td>
-        <td style="white-space:nowrap"><button class="btn line sm" data-act="rtdl" data-id="${r.id}">⬇ Download</button> <button class="btn line sm" data-act="rtpending" data-id="${r.id}">📄 Pending</button> <button class="btn line sm" data-act="rtedit" data-id="${r.id}">✏ Edit</button> <button class="btn line sm" style="color:var(--bad)" data-act="rtdel" data-id="${r.id}">🗑 Delete</button></td></tr>`).join("")}</tbody></table>`;
+        <td style="white-space:nowrap"><button class="btn line sm" data-act="rtdl" data-id="${r.id}">${ic("download", 16)} Download</button> <button class="btn line sm" data-act="rtpending" data-id="${r.id}">📄 Pending</button> <button class="btn line sm" data-act="rtedit" data-id="${r.id}">✏ Edit</button> <button class="btn line sm" style="color:var(--bad)" data-act="rtdel" data-id="${r.id}">🗑 Delete</button></td></tr>`).join("")}</tbody></table>`;
   } catch (e) { box.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
 }
 
@@ -720,31 +798,37 @@ async function downloadReport(filter, nameHint, pendingOnly) {
 /* ================= Actions (click delegation) ================= */
 /* ---- Product photo (shown inside the app, no new window) ---- */
 const Photos = { cache: {}, get(sku, name, link) {
-  const k = norm(sku);
-  if (!this.cache[k]) this.cache[k] = api("image", { sku, name, link }).then((r) => (r.url ? [r.url] : [])).catch(() => []);
+  const k = norm(sku) + (link ? "|L" : "");
+  if (!this.cache[k]) this.cache[k] = api("image", { sku, name, link }).then((r) => (r.urls && r.urls.length ? r.urls : r.url ? [r.url] : [])).catch(() => []);
   return this.cache[k];
 } };
-function openPhoto() {
+// Full-screen viewer: swipe, arrows, thumbnails. start = kaun si photo se kholni hai
+function openPhoto(start) {
   const L = curLine(); if (!L) return;
+  closePhotoViewer();
   const bg = document.createElement("div");
-  bg.className = "sheet-bg"; bg.id = "photosheet";
-  bg.innerHTML = `<div class="sheet"><h3 style="user-select:none">${esc(L.sku)}</h3>${L.name ? `<div class="pname">${esc(L.name)}</div>` : ""}
-    <div id="photobox" class="center muted" style="min-height:160px">Loading photo…</div>
-    <button class="btn block" style="margin-top:12px" data-act="closephoto">Close</button></div>`;
+  bg.className = "viewer"; bg.id = "photosheet";
+  bg.innerHTML = `<div class="viewer-top"><div class="vt"><div class="vt-sku">${esc(L.sku)}</div>${L.name ? `<div class="vt-name">${esc(L.name)}</div>` : ""}</div>
+    <button class="vclose" data-act="closephoto" aria-label="Close">${ic("x", 22)}</button></div>
+    <div class="viewer-body" id="photobox"><div class="photo-ph load" style="margin:20px">${ic("image", 18)} Loading photos…</div></div>`;
   document.body.appendChild(bg);
   Photos.get(L.sku, L.name, L.link).then((urls) => {
     const box = document.getElementById("photobox"); if (!box) return;
-    if (!urls.length) { box.textContent = "No photo found for this SKU."; return; }
-    box.className = ""; box.innerHTML = "";
-    box.style.cssText = "display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory";
-    urls.forEach((u) => {
-      const img = new Image();
-      img.style.cssText = "flex:0 0 100%;scroll-snap-align:center;max-height:60vh;object-fit:contain;border-radius:12px;background:#f3f5f9";
-      img.alt = L.sku; img.referrerPolicy = "no-referrer"; img.src = u; box.appendChild(img);
-    });
-    if (urls.length > 1) { const n = document.createElement("div"); n.className = "muted"; n.style.cssText = "text-align:center;margin-top:6px"; n.textContent = "Swipe for more photos (" + urls.length + ")"; box.parentNode.insertBefore(n, box.nextSibling); }
+    if (!urls.length) { box.innerHTML = `<div class="photo-ph">No photo found for this SKU</div>`; return; }
+    box.innerHTML = "";
+    const gal = galleryEl(urls, { big: true, thumbs: true, start: typeof start === "number" ? start : 0 });
+    gal.addEventListener("empty", () => { box.innerHTML = `<div class="photo-ph">Photo could not load</div>`; });
+    box.appendChild(gal); S.viewerGal = gal;
+    gal.querySelector(".gal-track").focus({ preventScroll: true });
   });
 }
+function closePhotoViewer() { const p = document.getElementById("photosheet"); if (p) p.remove(); S.viewerGal = null; }
+document.addEventListener("keydown", (e) => {
+  if (!document.getElementById("photosheet")) return;
+  if (e.key === "Escape") closePhotoViewer();
+  else if (S.viewerGal && e.key === "ArrowRight") S.viewerGal.go(S.viewerGal.index() + 1);
+  else if (S.viewerGal && e.key === "ArrowLeft") S.viewerGal.go(S.viewerGal.index() - 1);
+});
 
 const act = {
   noop() {},
@@ -808,16 +892,23 @@ const act = {
     out.textContent = "Searching… (first time can take a few seconds)";
     try {
       const r = await api("image", { sku, fresh: true });
-      out.innerHTML = r.url ? `Found via <b>${esc(r.via)}</b><br><a href="${esc(r.url)}" target="_blank" rel="noopener" style="word-break:break-all">${esc(r.url)}</a><br><img src="${esc(r.url)}" referrerpolicy="no-referrer" style="max-width:100%;max-height:220px;margin-top:8px;border-radius:10px">` : "No photo found. Check the patterns and the range above, then Save and test again.";
+      const urls = r.urls && r.urls.length ? r.urls : r.url ? [r.url] : [];
       delete Photos.cache[norm(sku)];
+      if (!urls.length) { out.textContent = "No photo found. Check the patterns and the range above, then Save and test again."; return; }
+      out.innerHTML = `Found <b>${urls.length}</b> photo${urls.length > 1 ? "s" : ""} via <b>${esc(r.via)}</b>`;
+      const g = galleryEl(urls, { thumbs: false }); g.style.marginTop = "10px";
+      out.appendChild(g);
+      const ul = document.createElement("div"); ul.style.cssText = "margin-top:8px;font-size:12px;word-break:break-all";
+      ul.innerHTML = urls.map((u, i) => `${i + 1}. <a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`).join("<br>");
+      out.appendChild(ul);
     } catch (e) { out.textContent = e.message; }
   },
   startcam() { const P = S.P; P.cam = true; document.getElementById("scanwrap").style.display = ""; renderCard(); startItemScanner(); },
   stopcam() { const P = S.P; if (!P) return; P.cam = false; Scan.stop(); const w = document.getElementById("scanwrap"); if (w) w.style.display = "none"; renderCard(); },
   closewrong() { document.getElementById("wrongsheet").remove(); Scan.resume(1500); },
   selectline(el) { const i = parseInt(el.dataset.i, 10), P = S.P; P.skipped.delete(i); P.order = [i, ...P.order.filter((x) => x !== i)]; renderCard(); window.scrollTo(0, 0); },
-  photo() { openPhoto(); },
-  closephoto() { const p = document.getElementById("photosheet"); if (p) p.remove(); },
+  photo() { openPhoto(0); },
+  closephoto() { closePhotoViewer(); },
   async login() {
     const id = document.getElementById("lid").value, password = document.getElementById("lpw").value;
     try {
@@ -869,7 +960,7 @@ const act = {
     const L = curLine();
     const bg = document.createElement("div"); bg.className = "sheet-bg"; bg.id = "shortsheet";
     bg.innerHTML = `<div class="sheet"><h3>Item not found?</h3><p>You are about to mark ${esc(L.sku)} as <b>short</b>. The admin report will show it was not picked.</p>
-      <div class="row"><button class="btn line" data-act="cancelshort">Cancel</button><button class="btn bad" data-act="okshort">Yes, mark short</button></div></div>`;
+      <div class="row"><button class="btn line lg" data-act="cancelshort">Cancel</button><button class="btn bad lg" data-act="okshort">Yes, mark short</button></div></div>`;
     document.body.appendChild(bg);
   },
   cancelshort() { document.getElementById("shortsheet").remove(); },

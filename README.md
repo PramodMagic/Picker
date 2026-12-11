@@ -11,6 +11,7 @@ Warehouse pick list tool: admin Excel upload karta hai, picker bin + product sca
 - Bin ka status: Pending / Adhura / Close, koi aur pick kar raha ho to dikhta hai
 - Bin poora pick hone par close, poori list pick hone par auto-complete
 - Picker: warehouse -> pick list (India / DF) select karta hai; list ke andar Remark select karta hai (jaise Vendor A / Vendor B / No remark / All remarks); phir bins aur pick screen par sirf usi remark ka data dikhta hai. List mein ek hi (ya koi) remark ho to selector nahi dikhta
+- Photos: SKU par jitni photos product website par slider mein hain (main + _1_, _2_, _3_ ...), sab app mein swipe karke dikhti hain. Photo par tap karo to full-screen viewer (swipe, arrows, thumbnails). Duplicate photo (same size) apne aap hat jati hai. Admin > Settings > Test a photo se check kar sakte ho kitni photos mili
 - Admin: users, warehouses, types, image links, ek Excel report
 
 ## Deploy (GitHub + Upstash + Vercel)
