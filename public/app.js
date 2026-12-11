@@ -11,6 +11,9 @@ const store = {
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const norm = (s) => String(s == null ? "" : s).trim().toUpperCase();
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+// Remark ka badge: har alag remark ka apna rang, taaki picking ke time hi material alag-alag source ke hisaab se sort ho jaye
+const remarkColor = (t) => { let x = 0; for (const c of String(t)) x = (x * 31 + c.charCodeAt(0)) % 360; return x; };
+const remarkBadge = (t, big) => t ? `<span class="remark" style="--h:${remarkColor(norm(t))};${big ? "font-size:15px;padding:5px 12px" : ""}">${esc(t)}</span>` : "";
 const plNo = (r) => "PL" + String(r.date).replace(/-/g, "") + "-" + String(r.id).slice(-4).toUpperCase();
 const fmtCreated = (t) => new Date(t).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
 const fmtDate = (d) => { const [y, m, dd] = d.split("-"); return `${dd}-${m}-${y}`; };
@@ -329,7 +332,7 @@ function renderCard() {
     <div class="row"><span class="muted">Item ${doneN + 1} / ${total}</span><span class="muted" style="text-align:right">${P.order.length} left · tap an item below to select it</span></div>
     <div class="bar" style="margin:6px 0 12px"><i style="width:${pct(doneN, total)}%"></i></div>
     <div class="row" style="align-items:flex-start"><div><div class="muted" style="font-size:12px">SKU (tap to see photo)</div>
-      <div class="sku" id="skutext" data-act="photo">${esc(L.sku)}</div></div>
+      <div class="sku" id="skutext" data-act="photo">${esc(L.sku)}</div>${L.remark ? `<div style="margin-top:8px">${remarkBadge(L.remark, true)}</div>` : ""}</div>
       <button class="btn ghost sm auto" data-act="copy" data-t="${esc(L.sku)}">Copy</button></div>
     ${L.name ? `<div class="pname">${esc(L.name)}</div>` : ""}
     <button class="btn ghost sm" style="margin:10px 0 2px" data-act="photo">🖼 Tap to view product photo</button>
@@ -344,7 +347,7 @@ function renderCard() {
   q.innerHTML = `<h2>Items in this bin</h2><div class="queue card">${P.lines.map((l) => {
     const isDone = l.picked >= l.qty || l.short;
     const cur = !isDone && l.i === P.order[0];
-    return `<div class="${isDone ? "d" : ""}" ${isDone ? "" : `data-act="selectline" data-i="${l.i}" style="cursor:pointer"`}><span>${cur ? "▶ " : ""}${esc(l.sku)}${l.short ? " (short)" : ""}${l.name ? ` <span class="muted">· ${esc(l.name)}</span>` : ""}</span><span>${Math.min(l.picked, l.qty)}/${l.qty}</span></div>`;
+    return `<div class="${isDone ? "d" : ""}" ${isDone ? "" : `data-act="selectline" data-i="${l.i}" style="cursor:pointer"`}><span>${cur ? "▶ " : ""}${esc(l.sku)}${l.short ? " (short)" : ""}${l.remark ? " " + remarkBadge(l.remark) : ""}${l.name ? ` <span class="muted">· ${esc(l.name)}</span>` : ""}</span><span>${Math.min(l.picked, l.qty)}/${l.qty}</span></div>`;
   }).join("")}</div>`;
   const mc = document.getElementById("mancode");
   if (mc) mc.addEventListener("keydown", (e) => { if (e.key === "Enter") act.manualgo(); });
@@ -391,7 +394,7 @@ function openConfirm(code, method) {
   const bg = document.createElement("div");
   bg.className = "sheet-bg"; bg.id = "confirmsheet";
   bg.innerHTML = `<div class="sheet"><h3>✅ Correct product</h3>
-    <div class="sku" style="user-select:none;font-size:22px">${esc(L.sku)}</div>${L.name ? `<div class="pname">${esc(L.name)}</div>` : ""}
+    <div class="sku" style="user-select:none;font-size:22px">${esc(L.sku)}</div>${L.name ? `<div class="pname">${esc(L.name)}</div>` : ""}${L.remark ? `<div style="margin-top:6px">${remarkBadge(L.remark, true)}</div>` : ""}
     <p class="muted" style="margin:10px 0 0">How many did you pick? (needed: ${remaining})</p>
     <div class="stepper"><button data-act="qminus">−</button><b id="qn">${n}</b><button data-act="qplus">+</button></div>
     <div class="row"><button class="btn line" data-act="cancelconfirm">Cancel</button><button class="btn ok" id="okbtn" data-act="okpick">OK, picked</button></div></div>`;
@@ -445,12 +448,13 @@ function guessCols(header) {
   const find = (re, ex) => header.findIndex((h, i) => re.test(String(h)) && !(ex || []).includes(i));
   const m = {};
   m.wh = find(/warehouse|\bwh\b|\bfc\b|plant|ware\s*house/i);
+  m.remark = find(/remark|note|comment|source/i);
   m.link = find(/link|url/i);
   m.barcode = find(/barcode|ean|upc|gtin/i);
   m.bin = find(/bin|location|\bloc\b|rack|shelf/i, [m.wh]);
   m.qty = find(/qty|quantity|units|pcs|pieces/i);
   m.sku = find(/sku|item\s*code|article|product\s*id|\bcode\b/i, [m.barcode]);
-  m.name = find(/name|title|desc|product/i, [m.sku, m.barcode, m.bin, m.qty, m.wh, m.link]);
+  m.name = find(/name|title|desc|product/i, [m.sku, m.barcode, m.bin, m.qty, m.wh, m.link, m.remark]);
   return m;
 }
 function parseCSV(text) {
@@ -481,14 +485,15 @@ async function tabLists() {
   const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
   const mapSel = (k, label, optional) => `<div><label>${label}${optional ? " (optional)" : ""}</label><select data-map="${k}">${optional ? `<option value="-1">— none —</option>` : ""}${(U.rows ? U.rows[0] : []).map((h, i) => `<option value="${i}" ${U.map[k] === i ? "selected" : ""}>${esc(h || "Column " + (i + 1))}</option>`).join("")}</select></div>`;
   document.getElementById("atab").innerHTML = `
-  <div class="card"><h2>Upload a new pick list</h2>
+  <div class="card"><div class="row"><h2 style="margin:2px 0 10px">Upload a new pick list</h2><a class="btn ghost sm auto" style="text-decoration:none" href="/pick-list-template.xlsx" download="Pick list upload template.xlsx">⬇ Download template</a></div>
+    <p class="muted" style="margin:0 0 6px">Columns: sku, bin, qty, Warehouse, Remark (Remark is optional). Open the template to see an example row.</p>
     <div class="row"><div><label>Date</label><input type="date" id="udate" value="${today}"></div>
     <div><label>Pick list type</label><select id="utype">${cfg.types.map((t) => `<option>${esc(t)}</option>`).join("")}</select></div></div>
     <label>Excel / CSV file</label><input type="file" id="ufile" accept=".xlsx,.xls,.csv">
     ${U.rows ? `<p class="muted">${esc(U.fname)} — ${U.rows.length - 1} rows found. Check the columns:</p>
       <div class="row">${mapSel("bin", "Bin")}${mapSel("sku", "SKU")}${mapSel("qty", "Qty")}</div>
       <div class="row">${mapSel("wh", "Warehouse", 1)}${mapSel("name", "Product name", 1)}${mapSel("barcode", "Barcode", 1)}</div>
-      <div class="row">${mapSel("link", "Product link (for photo)", 1)}</div>
+      <div class="row">${mapSel("remark", "Remark", 1)}${mapSel("link", "Product link (for photo)", 1)}</div>
       <p class="muted">If you map the Warehouse column, a separate pick list is created for each warehouse automatically.</p>
       <label>Only if the file has no warehouse column, type the warehouse name here</label><input id="uwh" placeholder="e.g. 225">
       <div class="tablewrap" style="margin-top:10px"><table><tr>${U.rows[0].map((h) => `<th>${esc(h)}</th>`).join("")}</tr>${U.rows.slice(1, 5).map((r) => `<tr>${U.rows[0].map((_, i) => `<td>${esc(r[i])}</td>`).join("")}</tr>`).join("")}</table></div>
@@ -583,12 +588,12 @@ async function downloadReport(filter, nameHint, pendingOnly) {
   let { rows } = await api("report", filter);
   if (pendingOnly) rows = rows.filter((r) => r.status === "Pending" || r.status === "Partial");
   if (!rows.length) { toast(pendingOnly ? "Nothing pending in this list" : "No data for this filter", pendingOnly ? "good" : "bad"); return null; }
-  const head = ["Date", "Pick List", "Warehouse", "List Status", "Bin", "SKU", "Product", "Required Qty", "Picked Qty", "Pending Qty", "Short Qty", "Status", "Picked By", "Picked At (IST)", "Method"];
-  const data = rows.map((r) => [fmtDate(r.date), r.type, r.warehouse, r.listStatus, r.bin, r.sku, r.name, r.required, r.picked, r.pending, r.shortQty, r.status, r.by, IST(r.at), r.method]);
+  const head = ["Date", "Pick List", "Warehouse", "List Status", "Bin", "SKU", "Product", "Remark", "Required Qty", "Picked Qty", "Pending Qty", "Short Qty", "Status", "Picked By", "Picked At (IST)", "Method"];
+  const data = rows.map((r) => [fmtDate(r.date), r.type, r.warehouse, r.listStatus, r.bin, r.sku, r.name, r.remark, r.required, r.picked, r.pending, r.shortQty, r.status, r.by, IST(r.at), r.method]);
   const fname = `${pendingOnly ? "pending" : "pick-report"}-${nameHint || new Date().toISOString().slice(0, 10)}`;
   if (window.XLSX) {
     const ws = XLSX.utils.aoa_to_sheet([head, ...data]);
-    ws["!cols"] = head.map((h, i) => ({ wch: [11, 16, 14, 11, 10, 20, 28, 9, 9, 9, 9, 9, 12, 20, 9][i] }));
+    ws["!cols"] = head.map((h, i) => ({ wch: [11, 16, 14, 11, 10, 20, 28, 14, 9, 9, 9, 9, 9, 12, 20, 9][i] }));
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Pick Report");
     XLSX.writeFile(wb, fname + ".xlsx");
   } else {
@@ -670,11 +675,11 @@ const act = {
       const stamp = new Date().toISOString().slice(0, 10);
       if (window.XLSX) {
         const items = (await api("report", f)).rows;
-        const h2 = ["Pick List No.", "Pick List Date", "Pick List Type", "Warehouse", "Bin", "SKU", "Product", "Required Qty"];
-        const d2 = items.map((r) => [plNo(r), fmtDate(r.date), r.type, r.warehouse, r.bin, r.sku, r.name, r.required]);
+        const h2 = ["Pick List No.", "Pick List Date", "Pick List Type", "Warehouse", "Bin", "SKU", "Product", "Remark", "Required Qty"];
+        const d2 = items.map((r) => [plNo(r), fmtDate(r.date), r.type, r.warehouse, r.bin, r.sku, r.name, r.remark, r.required]);
         const wb = XLSX.utils.book_new();
         const w1 = XLSX.utils.aoa_to_sheet([head, ...data]); w1["!cols"] = head.map((x, i) => ({ wch: [18, 20, 14, 26, 13, 16, 14, 7, 9, 10, 11, 11, 12, 11, 13, 20][i] }));
-        const w2 = XLSX.utils.aoa_to_sheet([h2, ...d2]); w2["!cols"] = [18, 13, 16, 14, 12, 20, 30, 12].map((wch) => ({ wch }));
+        const w2 = XLSX.utils.aoa_to_sheet([h2, ...d2]); w2["!cols"] = [18, 13, 16, 14, 12, 20, 30, 14, 12].map((wch) => ({ wch }));
         XLSX.utils.book_append_sheet(wb, w1, "Uploads"); XLSX.utils.book_append_sheet(wb, w2, "Uploaded Items");
         XLSX.writeFile(wb, `uploaded-pick-lists-${stamp}.xlsx`);
       } else {
@@ -754,7 +759,7 @@ const act = {
     const get = (r, k) => (g(k) >= 0 ? r[g(k)] : "");
     const payload = {
       date: document.getElementById("udate").value, type: document.getElementById("utype").value, warehouse: (document.getElementById("uwh") || { value: "" }).value.trim(),
-      rows: rows.map((r) => ({ bin: get(r, "bin"), sku: get(r, "sku"), qty: get(r, "qty"), name: get(r, "name"), barcode: get(r, "barcode"), warehouse: get(r, "wh"), link: get(r, "link") })),
+      rows: rows.map((r) => ({ bin: get(r, "bin"), sku: get(r, "sku"), qty: get(r, "qty"), name: get(r, "name"), barcode: get(r, "barcode"), warehouse: get(r, "wh"), link: get(r, "link"), remark: get(r, "remark") })),
       fileName: U.fname,
     };
     try {

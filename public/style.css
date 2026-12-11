@@ -92,3 +92,5 @@ th{color:var(--mute);font-size:12px;text-transform:uppercase}
 .rt th{background:#f9fafb;font-size:11px;letter-spacing:.05em}
 .rt .n{text-align:right}
 .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+
+.remark{display:inline-block;border-radius:8px;padding:2px 9px;font-size:12px;font-weight:700;background:hsl(var(--h) 85% 90%);color:hsl(var(--h) 70% 25%);border:1.5px solid hsl(var(--h) 60% 65%)}

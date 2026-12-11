@@ -10,7 +10,7 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   const ram = (await call("login", { id: "ram", password: "1234" })).j.token, sham = (await call("login", { id: "sham", password: "1234" })).j.token;
   ok((await call("lists", {}, ram)).s === 200 && (await call("users", {}, ram)).s === 403, "picker cannot admin");
   const rows = [
-    { bin: "A-01", sku: "SKU1", qty: 2, name: "Shirt" }, { bin: "A-01", sku: "SKU2", qty: 1, name: "Pant" },
+    { bin: "A-01", sku: "SKU1", qty: 2, name: "Shirt", remark: "Vendor A" }, { bin: "A-01", sku: "SKU2", qty: 1, name: "Pant" },
     { bin: "A-02", sku: "SKU3", qty: 1, name: "Cap" }, { bin: "", sku: "X", qty: 1 },
   ];
   const c = await call("list-create", { date: "2026-12-08", type: "India Pick List", warehouse: "Delhi", rows }, a);
@@ -18,7 +18,8 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   const id = c.j.created[0].id;
   let l = (await call("lists", { warehouse: "Delhi" }, ram)).j.lists;
   ok(l.length === 1 && l[0].totalUnits === 4, "list visible to picker");
-  ok((await call("bin-open", { id, bin: "a-01" }, ram)).s === 200, "ram opens A-01 (case-insens)");
+  const bo = await call("bin-open", { id, bin: "a-01" }, ram);
+  ok(bo.s === 200 && bo.j.lines[0].remark === "Vendor A", "ram opens A-01 with remark");
   ok((await call("bin-open", { id, bin: "A-01" }, sham)).s === 423, "sham blocked from A-01");
   ok((await call("bin-open", { id, bin: "ZZ" }, sham)).s === 404, "unknown bin");
   let p = await call("pick", { id, idx: 0, i: 0, qty: 1, code: "SKU9", method: "scan" }, ram);
@@ -40,7 +41,7 @@ const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) process
   ok(p.j.listDone === true, "list auto completed");
   ok((await call("bin-open", { id, bin: "A-02" }, sham)).s === 409, "completed list locked");
   const r = (await call("report", {}, a)).j.rows;
-  ok(r.length === 3 && r.every((x) => x.status === "Done") && r[0].by === "ram", "report rows " + r.length);
+  ok(r.length === 3 && r.every((x) => x.status === "Done") && r[0].by === "ram" && r.some((x) => x.remark === "Vendor A"), "report rows " + r.length);
   ok((await call("report", {}, ram)).s === 403, "report admin only");
   const up = (await call("uploads", {}, a)).j.rows;
   ok(up.length >= 1 && up[0].uploadedBy && up[0].units === 4, "uploads report rows");
