@@ -263,6 +263,16 @@ function binSelHtml(q) {
     m.map((b) => { const use = b.busy && !b.mine; return `<option value="${esc(b.name)}" ${use ? "disabled" : ""}>${esc(b.name)} · ${b.units - b.pickedUnits} units left${use ? " (in use)" : ""}</option>`; }).join("");
 }
 
+// Agle 3 bins jo pick karne hain: pehle jo user ne adhura chhoda, phir list ke order (alphabetical/serial) mein
+function nextBinsHtml() {
+  const avail = ((S.cur && S.cur.bins) || []).filter((b) => b.state !== "done" && !(b.busy && !b.mine));
+  const nx = [...avail.filter((b) => b.mine), ...avail.filter((b) => !b.mine)].slice(0, 3);
+  if (!nx.length) return "";
+  return `<div class="card"><label style="margin-top:0">Next bins to pick</label>${nx.map((b, k) => `<button class="item" style="margin:0 0 8px;box-shadow:none;border:2px solid ${k === 0 ? "var(--pri)" : "var(--line)"}" data-act="openbin" data-bin="${esc(b.name)}">
+    <div class="t"><span style="font-size:17px">${esc(b.name)}</span>${b.mine && b.state === "partial" ? `<span class="chip partial">Continue</span>` : k === 0 ? `<span class="chip done">Next ➜</span>` : b.state === "partial" ? `<span class="chip partial">Partial</span>` : ""}</div>
+    <div class="muted">${b.units - b.pickedUnits} units left · ${b.lines - b.doneLines} items</div></button>`).join("")}</div>`;
+}
+
 // Search box ke neeche matching bins ki tappable list
 function binResHtml(q) {
   if (!q.trim()) return "";
@@ -314,7 +324,7 @@ async function viewBins(keep) {
     ${S.rkOpts.length ? `<div class="card"><label style="margin-top:0">Select remark</label><select id="rmsel"><option value="" ${S.rk ? "" : "selected"}>— Select remark —</option><option value="__ALL__" ${S.rk === "__ALL__" ? "selected" : ""}>All remarks</option>${S.rkOpts.map((o) => `<option value="${esc(o.key)}" ${o.key === S.rk ? "selected" : ""}>${esc(o.name)} (${o.left ? o.left + " units left" : "all picked"})</option>`).join("")}</select></div>` : ""}
     ${needRk ? `<p class="muted center">Select a remark to see its bins.</p>` : ""}
     ${needRk ? "" : `${L.status === "completed" ? `<div class="card center"><div class="big-ok">🎉</div><b>Everything is picked. The pick list was completed automatically.</b></div>` : ""}
-    ${!isAdmin && L.status !== "completed" ? `<div class="card"><button class="btn block" data-act="scanbin">📷 Scan bin</button>
+    ${!isAdmin && L.status !== "completed" ? nextBinsHtml() + `<div class="card"><button class="btn block" data-act="scanbin">📷 Scan bin</button>
       <label>Select bin</label><select id="binsel">${binSelHtml(typedBin)}</select>
       <div class="row" style="margin-top:10px"><input id="binman" placeholder="Or type bin name / last characters" autocapitalize="characters" autocomplete="off" value="${esc(typedBin)}"><button class="btn ghost auto" data-act="binmanual">Open</button></div><div id="binres">${binResHtml(typedBin)}</div></div>` : ""}
     <div class="stats"><div class="stat"><b>${pendingBins}</b><span>Bins left</span></div><div class="stat"><b>${L.doneBins}</b><span>Bins closed</span></div><div class="stat"><b>${L.totalUnits - L.pickedUnits}</b><span>Units left</span></div></div>
