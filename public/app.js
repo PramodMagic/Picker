@@ -263,6 +263,16 @@ function binSelHtml(q) {
     m.map((b) => { const use = b.busy && !b.mine; return `<option value="${esc(b.name)}" ${use ? "disabled" : ""}>${esc(b.name)} · ${b.units - b.pickedUnits} units left${use ? " (in use)" : ""}</option>`; }).join("");
 }
 
+// Search box ke neeche matching bins ki tappable list
+function binResHtml(q) {
+  if (!q.trim()) return "";
+  const m = binMatches(q);
+  if (!m.length) return `<p class="muted" style="margin:10px 0 0">No pending bin matches "${esc(q.trim())}"</p>`;
+  const show = m.slice(0, 15);
+  return `<div style="margin-top:10px">${show.map((b) => { const use = b.busy && !b.mine;
+    return `<button class="item" style="margin-bottom:8px;${use ? "opacity:.55" : ""}" data-act="${use ? "noop" : "openbin"}" data-bin="${esc(b.name)}"><div class="t"><span>${esc(b.name)}</span>${use ? `<span class="chip busy">In use</span>` : b.state === "partial" ? `<span class="chip partial">Partial</span>` : ""}</div><div class="muted">${b.units - b.pickedUnits} units left · ${b.lines - b.doneLines} items</div></button>`; }).join("")}${m.length > show.length ? `<p class="muted" style="margin:0">+${m.length - show.length} more — type more characters</p>` : ""}</div>`;
+}
+
 async function viewBins(keep) {
   const isAdmin = S.user.role === "admin";
   if (!keep) {
@@ -306,7 +316,7 @@ async function viewBins(keep) {
     ${needRk ? "" : `${L.status === "completed" ? `<div class="card center"><div class="big-ok">🎉</div><b>Everything is picked. The pick list was completed automatically.</b></div>` : ""}
     ${!isAdmin && L.status !== "completed" ? `<div class="card"><button class="btn block" data-act="scanbin">📷 Scan bin</button>
       <label>Select bin</label><select id="binsel">${binSelHtml(typedBin)}</select>
-      <div class="row" style="margin-top:10px"><input id="binman" placeholder="Or type bin name / last characters" autocapitalize="characters" autocomplete="off" value="${esc(typedBin)}"><button class="btn ghost auto" data-act="binmanual">Open</button></div></div>` : ""}
+      <div class="row" style="margin-top:10px"><input id="binman" placeholder="Or type bin name / last characters" autocapitalize="characters" autocomplete="off" value="${esc(typedBin)}"><button class="btn ghost auto" data-act="binmanual">Open</button></div><div id="binres">${binResHtml(typedBin)}</div></div>` : ""}
     <div class="stats"><div class="stat"><b>${pendingBins}</b><span>Bins left</span></div><div class="stat"><b>${L.doneBins}</b><span>Bins closed</span></div><div class="stat"><b>${L.totalUnits - L.pickedUnits}</b><span>Units left</span></div></div>
     <div class="card"><label style="margin-top:0">View bins</label><select id="binfilter"><option value="" ${!filter ? "selected" : ""}>— Select —</option><option value="pending" ${filter === "pending" ? "selected" : ""}>Pending</option><option value="done" ${filter === "done" ? "selected" : ""}>Completed (closed)</option><option value="all" ${filter === "all" ? "selected" : ""}>All</option></select></div>
     <div class="bins">${bins.map((b) => {
@@ -323,7 +333,7 @@ async function viewBins(keep) {
   const bm = document.getElementById("binman");
   if (bm) {
     bm.addEventListener("keydown", (e) => { if (e.key === "Enter") act.binmanual(); });
-    bm.addEventListener("input", () => { const bs = document.getElementById("binsel"); if (bs) bs.innerHTML = binSelHtml(bm.value); });
+    bm.addEventListener("input", () => { const bs = document.getElementById("binsel"); if (bs) bs.innerHTML = binSelHtml(bm.value); const br = document.getElementById("binres"); if (br) br.innerHTML = binResHtml(bm.value); });
     if (keepFocus) { bm.focus(); try { bm.setSelectionRange(bm.value.length, bm.value.length); } catch (e) {} }
   }
   const bsel = document.getElementById("binsel");
