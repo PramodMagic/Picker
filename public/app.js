@@ -22,7 +22,26 @@ const fmtCreated = (t) => new Date(t).toLocaleString("en-IN", { timeZone: "Asia/
 const fmtDate = (d) => { const [y, m, dd] = d.split("-"); return `${dd}-${m}-${y}`; };
 const IST = (t) => (t ? new Date(t).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", hour12: false }) : "");
 
+/* Bhaari libraries sirf zarurat par load hoti hain (page jaldi khulta hai) */
+const LIBS = { qr: "https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js", xlsx: "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" };
+const _libP = {};
+function loadLib(k) {
+  if (!_libP[k]) _libP[k] = new Promise((res, rej) => { const el = document.createElement("script"); el.src = LIBS[k]; el.onload = res; el.onerror = () => { delete _libP[k]; rej(new Error("Could not load " + k)); }; document.head.appendChild(el); });
+  return _libP[k];
+}
+// Top par patli progress line: har request par turant feedback
+let _inflight = 0;
+function progress(on) {
+  const n = document.getElementById("nprog"); if (!n) return;
+  _inflight = Math.max(0, _inflight + (on ? 1 : -1));
+  n.className = _inflight ? "on" : "";
+}
+
 async function api(action, body) {
+  if (action !== "image") progress(true);
+  try { return await api2(action, body); } finally { if (action !== "image") progress(false); }
+}
+async function api2(action, body) {
   let r;
   try {
     r = await fetch("/api/" + action, {
@@ -175,6 +194,7 @@ const Scan = {
   zoom: null,
   async start(elId, onCode) {
     await this.stop();
+    try { await loadLib("qr"); } catch (e) {}
     if (!window.Html5Qrcode) throw new Error("Scanner did not load (check internet). You can type the code manually.");
     const F = window.Html5QrcodeSupportedFormats;
     this.onCode = onCode; this.cand = null; this.n = 0; this.zoom = null;
@@ -263,6 +283,9 @@ async function boot() {
   if (!S.token) return render();
   try { const r = await api("me"); S.user = r.user; S.config = r.config; } catch (e) { S.token = null; }
   render();
+  // Phone khali ho tab chupke se zaroori library pehle se le aao (camera / Excel turant khule)
+  const idle = window.requestIdleCallback || ((f) => setTimeout(f, 1500));
+  idle(() => { if (S.user) loadLib(S.user.role === "admin" ? "xlsx" : "qr").catch(() => {}); });
 }
 
 /* ================= Picker home ================= */
@@ -371,21 +394,30 @@ async function viewBins(keep) {
   }
   let d;
   try {
-    const rs = isAdmin ? null : await api("remarks", { id: S.listId }).catch(() => null);
-    // is list ke remarks (sirf picker ke liye); sirf ek/koi nahi ho to selector nahi
-    const m = new Map();
-    if (rs && rs.lists[0]) rs.lists[0].remarks.forEach((r) => m.set(r.key === "" ? "__NONE__" : r.key, { key: r.key === "" ? "__NONE__" : r.key, name: r.key === "" ? "No remark" : r.name, left: r.units - r.pickedUnits }));
-    S.rkOpts = [...m.values()].sort((a, b) => (a.key === "__NONE__") - (b.key === "__NONE__") || a.name.localeCompare(b.name, undefined, { numeric: true }));
-    if (S.rkOpts.length < 2) S.rkOpts = [];
+    const rkNow = rkSend();
+    const needRs = !isAdmin && (!keep || !S.rkAt || Date.now() - S.rkAt > 60000);
+    // remarks aur list ek saath maango (pehle ek ke baad ek aate the)
+    const [rs, d0] = await Promise.all([needRs ? api("remarks", { id: S.listId }).catch(() => null) : null, api("list", { id: S.listId, remark: rkNow })]);
+    if (needRs) {
+      const m = new Map();
+      if (rs && rs.lists[0]) rs.lists[0].remarks.forEach((r) => m.set(r.key === "" ? "__NONE__" : r.key, { key: r.key === "" ? "__NONE__" : r.key, name: r.key === "" ? "No remark" : r.name, left: r.units - r.pickedUnits }));
+      S.rkMap = m; S.rkAt = Date.now();
+      S.rkOpts = [...m.values()].sort((a, b) => (a.key === "__NONE__") - (b.key === "__NONE__") || a.name.localeCompare(b.name, undefined, { numeric: true }));
+      if (S.rkOpts.length < 2) S.rkOpts = [];
+    }
+    const m = S.rkMap || new Map();
     if (S.rk && S.rk !== "__ALL__" && !m.has(S.rk)) S.rk = "";
     S.rkName = S.rk && S.rk !== "__ALL__" && m.has(S.rk) ? m.get(S.rk).name : "";
-    d = await api("list", { id: S.listId, remark: rkSend() });
+    d = rkSend() === rkNow ? d0 : await api("list", { id: S.listId, remark: rkSend() });
   } catch (e) {
     if (!keep) $app.innerHTML = `${topbar("Bins", true)}<main><div class="err">${esc(e.message)}</div></main>`;
     return;
   }
   if (S.view !== "bins") return;
   S.cur = d;
+  const sig = JSON.stringify([d, S.rk, S.binFilter, S.rkOpts]);
+  if (keep && S.binSig === sig && document.getElementById("binfilter")) return; // kuch badla nahi: dobara draw nahi
+  S.binSig = sig;
   const L = d.list, filter = S.binFilter || "";
   const bins = !filter ? [] : d.bins.filter((b) => (filter === "all" ? true : filter === "done" ? b.state === "done" : b.state !== "done"));
   const pendingBins = d.bins.filter((b) => b.state !== "done").length;
@@ -458,6 +490,14 @@ function startPick(d) {
   const order = d.lines.filter((l) => l.picked < l.qty && !l.short).map((l) => l.i);
   S.P = { d, lines: d.lines, queue: null, order, binDone: !order.length, listDone: false, manual: true, cam: false, skipped: new Set() };
   S.view = "pick"; clearTimer(); render(); window.scrollTo(0, 0);
+  prefetchBin(S.P);
+}
+// Bin ke pehle kuch items ki photos peeche se pehle hi le aao (browser cache mein bhi)
+function prefetchBin(P) {
+  P.lines.filter((l) => l.picked < l.qty && !l.short).slice(0, 8).forEach((l, i) => {
+    if (!((S.config.imagePatterns || []).length || S.config.imageSite || l.link || S.config.googlePhotos)) return;
+    setTimeout(() => Photos.get(l.sku, l.name, l.link).then((u) => { if (u[0]) new Image().src = u[0]; }), i * 200);
+  });
 }
 // Remark filter mein lines ka index (l.i) original bin ke hisaab se hota hai, isliye position se nahi, l.i se dhundo
 const curLine = () => S.P.lines.find((l) => l.i === S.P.order[0]);
@@ -662,6 +702,7 @@ function parseCSV(text) {
   return rows;
 }
 async function readFile(f) {
+  try { await loadLib("xlsx"); } catch (e) {}
   if (window.XLSX) {
     const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
     return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: "" });
@@ -783,6 +824,7 @@ async function downloadReport(filter, nameHint, pendingOnly) {
   const head = ["Date", "Pick List", "Warehouse", "List Status", "Bin", "SKU", "Product", "Remark", "Required Qty", "Picked Qty", "Pending Qty", "Short Qty", "Status", "Picked By", "Picked At (IST)", "Method"];
   const data = rows.map((r) => [fmtDate(r.date), r.type, r.warehouse, r.listStatus, r.bin, r.sku, r.name, r.remark, r.required, r.picked, r.pending, r.shortQty, r.status, r.by, IST(r.at), r.method]);
   const fname = `${pendingOnly ? "pending" : "pick-report"}-${nameHint || new Date().toISOString().slice(0, 10)}`;
+  try { await loadLib("xlsx"); } catch (e) {}
   if (window.XLSX) {
     const ws = XLSX.utils.aoa_to_sheet([head, ...data]);
     ws["!cols"] = head.map((h, i) => ({ wch: [11, 16, 14, 11, 10, 20, 28, 14, 9, 9, 9, 9, 9, 12, 20, 9][i] }));
@@ -871,6 +913,7 @@ const act = {
       const head = ["Pick List No.", "Uploaded At (IST)", "Uploaded By", "File Name", "Pick List Date", "Pick List Type", "Warehouse", "Bins", "SKU Lines", "Total Units", "Rows Skipped", "Picked Units", "Pending Units", "Bins Closed", "Status", "Completed At (IST)"];
       const data = rows.map((r) => [plNo(r), IST(r.uploadedAt), r.uploadedBy, r.fileName, fmtDate(r.date), r.type, r.warehouse, r.bins, r.lines, r.units, r.skipped, r.pickedUnits, r.pendingUnits, r.doneBins, r.status, IST(r.completedAt)]);
       const stamp = new Date().toISOString().slice(0, 10);
+      try { await loadLib("xlsx"); } catch (e) {}
       if (window.XLSX) {
         const items = (await api("report", f)).rows;
         const h2 = ["Pick List No.", "Pick List Date", "Pick List Type", "Warehouse", "Bin", "SKU", "Product", "Remark", "Required Qty"];

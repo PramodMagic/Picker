@@ -1,4 +1,7 @@
 {
   "cleanUrls": true,
-  "regions": ["bom1"]
+  "regions": ["bom1"],
+  "headers": [
+    { "source": "/(icon.svg|pick-list-template.xlsx|manifest.webmanifest)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }] }
+  ]
 }

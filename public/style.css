@@ -229,3 +229,8 @@ th{color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.04e
 .remark{display:inline-block;border-radius:8px;padding:2px 9px;font-size:12px;font-weight:700;background:hsl(var(--h) 85% 92%);color:hsl(var(--h) 70% 25%);border:1.5px solid hsl(var(--h) 60% 70%)}
 
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* top loading line */
+#nprog{position:fixed;top:0;left:0;right:0;height:3px;z-index:100;pointer-events:none;opacity:0;background:linear-gradient(90deg,transparent,#60a5fa,#fff,#60a5fa,transparent);background-size:50% 100%;background-repeat:no-repeat;transition:opacity .2s}
+#nprog.on{opacity:1;animation:nprog 1s linear infinite}
+@keyframes nprog{from{background-position:-50% 0}to{background-position:150% 0}}
