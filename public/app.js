@@ -14,6 +14,9 @@ const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 // Remark ka badge: har alag remark ka apna rang, taaki picking ke time hi material alag-alag source ke hisaab se sort ho jaye
 const remarkColor = (t) => { let x = 0; for (const c of String(t)) x = (x * 31 + c.charCodeAt(0)) % 360; return x; };
 const remarkBadge = (t, big) => t ? `<span class="remark" style="--h:${remarkColor(norm(t))};${big ? "font-size:15px;padding:5px 12px" : ""}">${esc(t)}</span>` : "";
+// Picker ne jo remark select kiya wo har screen par filter ki tarah lagta hai (admin par nahi)
+const rkSend = () => (!S.user || S.user.role === "admin" || !S.rk || S.rk === "__ALL__" ? undefined : S.rk);
+const rkShow = () => (rkSend() ? S.rkName || "" : "");
 const plNo = (r) => "PL" + String(r.date).replace(/-/g, "") + "-" + String(r.id).slice(-4).toUpperCase();
 const fmtCreated = (t) => new Date(t).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
 const fmtDate = (d) => { const [y, m, dd] = d.split("-"); return `${dd}-${m}-${y}`; };
@@ -205,20 +208,67 @@ async function viewHome() {
   if (!whs.includes(wh)) wh = "";
   S.wh = wh;
   document.getElementById("whcard").innerHTML = `<div class="card"><label style="margin-top:0">Select your warehouse</label>
-    <select id="whsel"><option value="" ${wh ? "" : "selected"}>— Select warehouse —</option>${whs.map((w) => `<option value="${esc(w)}" ${w === wh ? "selected" : ""}>${esc(w)} (${info[w].open ? info[w].open + " open" : "no open list"})</option>`).join("")}</select></div>`;
-  document.getElementById("whsel").onchange = (e) => { S.wh = e.target.value; store.set("pl_wh", S.wh); show(); };
-  const card = (l) => `<button class="item" data-act="openlist" data-id="${l.id}">
-      <div class="t"><span>${esc(l.type)}</span><span class="chip ${l.status === "completed" ? "done" : "partial"}">${l.status === "completed" ? "Complete" : "Open"}</span></div>
-      <div class="muted">${fmtDate(l.date)} · ${l.bins} bins · ${l.totalUnits} units</div>
-      <div class="s"><div class="bar"><i style="width:${pct(l.pickedUnits, l.totalUnits)}%"></i></div>
-      <div class="muted" style="margin-top:4px">${l.pickedUnits}/${l.totalUnits} picked · ${l.doneBins}/${l.bins} bins closed</div></div></button>`;
-  function show() {
-    if (!S.wh) { document.getElementById("lists").innerHTML = `<p class="muted center">Select your warehouse to see its pick lists.</p>`; return; }
-    const mine = lists.filter((l) => l.warehouse === S.wh);
-    const open = mine.filter((l) => l.status !== "completed"), done = mine.filter((l) => l.status === "completed");
-    document.getElementById("lists").innerHTML =
-      (open.length ? `<h2>Choose a pick list</h2>${open.map(card).join("")}` : `<p class="muted center">There is no open pick list for this warehouse.</p>`) +
-      (done.length ? `<h2 style="margin-top:22px">Completed</h2>${done.map(card).join("")}` : "");
+    <select id="whsel"><option value="" ${wh ? "" : "selected"}>— Select warehouse —</option>${whs.map((w) => `<option value="${esc(w)}" ${w === wh ? "selected" : ""}>${esc(w)} (${info[w].open ? info[w].open + " open" : "no open list"})</option>`).join("")}</select></div><div id="rmcard"></div>`;
+  if (S.rk === undefined) S.rk = store.get("pl_rk") || "";
+  document.getElementById("whsel").onchange = (e) => { S.wh = e.target.value; store.set("pl_wh", S.wh); S.rk = ""; S.rkName = ""; store.del("pl_rk"); show(); };
+  const card = (x) => { const l = x.l; return `<button class="item" data-act="openlist" data-id="${l.id}">
+      <div class="t"><span>${esc(l.type)}</span><span class="chip ${x.done ? "done" : "partial"}">${x.done ? "Complete" : "Open"}</span></div>
+      ${x.badge ? `<div style="margin:4px 0">${x.badge}</div>` : ""}
+      <div class="muted">${fmtDate(l.date)} · ${x.bins} bins · ${x.units} units</div>
+      <div class="s"><div class="bar"><i style="width:${pct(x.picked, x.units)}%"></i></div>
+      <div class="muted" style="margin-top:4px">${x.picked}/${x.units} picked · ${x.doneBins}/${x.bins} bins closed</div></div></button>`; };
+  async function show() {
+    const box = document.getElementById("lists"), rc = document.getElementById("rmcard");
+    if (!S.wh) { rc.innerHTML = ""; box.innerHTML = `<p class="muted center">Select your warehouse to see its pick lists.</p>`; return; }
+    const whNow = S.wh, mine = lists.filter((l) => l.warehouse === whNow);
+    if (!mine.length) { rc.innerHTML = ""; box.innerHTML = `<p class="muted center">There is no open pick list for this warehouse.</p>`; return; }
+    box.innerHTML = `<p class="muted center">Loading…</p>`;
+    // Har list ka remark-wise hisaab
+    let stats = null;
+    try {
+      stats = {};
+      (await api("remarks", { warehouse: whNow })).lists.forEach((x) => (stats[x.id] = x.remarks.map((r) => ({ ...r, key: r.key === "" ? "__NONE__" : r.key }))));
+    } catch (e) { stats = null; }
+    if (S.wh !== whNow) return; // beech mein warehouse badal diya
+    const opts = new Map();
+    if (stats) mine.forEach((l) => (stats[l.id] || []).forEach((r) => {
+      const o = opts.get(r.key) || { key: r.key, name: r.key === "__NONE__" ? "No remark" : r.name, left: 0 };
+      if (l.status !== "completed") o.left += r.units - r.pickedUnits;
+      opts.set(r.key, o);
+    }));
+    const noRemarks = !opts.size || (opts.size === 1 && opts.has("__NONE__")); // file mein remark hi nahi -> selector nahi
+    const arr = [...opts.values()].sort((a, b) => (a.key === "__NONE__") - (b.key === "__NONE__") || a.name.localeCompare(b.name, undefined, { numeric: true }));
+    if (noRemarks) { S.rk = ""; S.rkName = ""; rc.innerHTML = ""; }
+    else {
+      if (arr.length === 1) S.rk = arr[0].key;
+      if (S.rk && S.rk !== "__ALL__" && !opts.has(S.rk)) S.rk = "";
+      S.rkName = S.rk && S.rk !== "__ALL__" ? opts.get(S.rk).name : "";
+      rc.innerHTML = `<div class="card"><label style="margin-top:0">Select remark</label>
+        <select id="rmsel"><option value="" ${S.rk ? "" : "selected"}>— Select remark —</option>
+        ${arr.length > 1 ? `<option value="__ALL__" ${S.rk === "__ALL__" ? "selected" : ""}>All remarks</option>` : ""}
+        ${arr.map((o) => `<option value="${esc(o.key)}" ${o.key === S.rk ? "selected" : ""}>${esc(o.name)} (${o.left ? o.left + " units left" : "all picked"})</option>`).join("")}</select></div>`;
+      document.getElementById("rmsel").onchange = (e) => {
+        S.rk = e.target.value; store.set("pl_rk", S.rk);
+        S.rkName = S.rk && S.rk !== "__ALL__" ? opts.get(S.rk).name : "";
+        drawLists();
+      };
+    }
+    function drawLists() {
+      if (!noRemarks && !S.rk) { box.innerHTML = `<p class="muted center">Select a remark to see its pick lists.</p>`; return; }
+      const all = noRemarks || S.rk === "__ALL__", rows = [];
+      mine.forEach((l) => {
+        const full = { l, units: l.totalUnits, bins: l.bins, picked: l.pickedUnits, doneBins: l.doneBins, done: l.status === "completed", badge: "" };
+        if (all) return rows.push(full);
+        const r = (stats[l.id] || []).find((x) => x.key === S.rk);
+        if (!r) return; // is list mein ye remark nahi hai
+        rows.push({ l, units: r.units, bins: r.bins, picked: r.pickedUnits, doneBins: r.doneBins, done: l.status === "completed" || r.doneBins === r.bins, badge: remarkBadge(S.rkName) });
+      });
+      const open = rows.filter((x) => !x.done), done = rows.filter((x) => x.done);
+      box.innerHTML =
+        (open.length ? `<h2>Choose a pick list</h2>${open.map(card).join("")}` : `<p class="muted center">There is no open pick list${all ? "" : " for this remark"} in this warehouse.</p>`) +
+        (done.length ? `<h2 style="margin-top:22px">Completed</h2>${done.map(card).join("")}` : "");
+    }
+    drawLists();
   }
   show();
 }
@@ -252,7 +302,7 @@ async function viewBins(keep) {
     S.timer = setInterval(() => viewBins(true), 15000);
   }
   let d;
-  try { d = await api("list", { id: S.listId }); } catch (e) {
+  try { d = await api("list", { id: S.listId, remark: rkSend() }); } catch (e) {
     if (!keep) $app.innerHTML = `${topbar("Bins", true)}<main><div class="err">${esc(e.message)}</div></main>`;
     return;
   }
@@ -261,11 +311,12 @@ async function viewBins(keep) {
   const L = d.list, filter = S.binFilter || "";
   const bins = !filter ? [] : d.bins.filter((b) => (filter === "all" ? true : filter === "done" ? b.state === "done" : b.state !== "done"));
   const pendingBins = d.bins.filter((b) => b.state !== "done").length;
+  const remDone = !!rkShow() && d.bins.length > 0 && L.doneBins === d.bins.length;
   const keepFocus = document.activeElement && document.activeElement.id === "binman";
   $app.innerHTML = `${topbar(L.type, true)}<main>
     <div class="card">
-      <div class="row"><div><b>${esc(L.warehouse)}</b><div class="muted">${fmtDate(L.date)}</div></div>
-      <span class="chip auto ${L.status === "completed" ? "done" : "partial"}">${L.status === "completed" ? "Complete ✓" : "Open"}</span></div>
+      <div class="row"><div><b>${esc(L.warehouse)}</b><div class="muted">${fmtDate(L.date)}</div>${rkShow() ? `<div style="margin-top:6px">${remarkBadge(rkShow(), true)}</div>` : ""}</div>
+      <span class="chip auto ${remDone ? "done" : "partial"}">${L.status === "completed" ? "Complete ✓" : remDone ? "Remark done ✓" : "Open"}</span></div>
       <div class="bar" style="margin-top:10px"><i style="width:${pct(L.pickedUnits, L.totalUnits)}%"></i></div>
       <div class="muted" style="margin-top:4px">${L.pickedUnits}/${L.totalUnits} units · ${L.doneBins}/${d.bins.length} bins closed</div>
     </div>
@@ -295,7 +346,7 @@ function binScanSheet() {
   document.body.appendChild(bg);
   Scan.start("reader", (code) => {
     const b = S.cur.bins.find((x) => norm(x.name) === norm(code));
-    if (!b) { buzz([120, 60, 120]); beep(false); toast(`"${code}" is not a bin in this pick list`, "bad"); return; }
+    if (!b) { buzz([120, 60, 120]); beep(false); toast(`"${code}" is not a bin${rkShow() ? " with this remark" : ""} in this pick list`, "bad"); return; }
     if (b.state === "done") { buzz(200); toast(`Bin ${b.name} is already closed`, "bad"); return; }
     beep(true); buzz(60); closeBinSheet(); openBin(b.name);
   }).then(() => { const h = document.getElementById("shint"); if (h) h.textContent = "Keep the barcode inside the frame"; })
@@ -305,7 +356,7 @@ function closeBinSheet() { Scan.stop(); const s = document.getElementById("binsh
 
 async function openBin(name) {
   try {
-    const d = await api("bin-open", { id: S.listId, bin: name });
+    const d = await api("bin-open", { id: S.listId, bin: name, remark: rkSend() });
     startPick(d);
   } catch (e) { toast(e.message, "bad"); buzz([100, 50, 100]); viewBins(true); }
 }
@@ -321,7 +372,7 @@ const curLine = () => S.P.lines[S.P.order[0]];
 function viewPick() {
   const P = S.P, d = P.d;
   $app.innerHTML = `${topbar("Bin " + d.bin.name, true)}<main id="pickmain">
-    <div class="muted" style="margin-bottom:8px">${esc(d.list.type)} · ${esc(d.list.warehouse)} · ${fmtDate(d.list.date)}</div>
+    <div class="muted" style="margin-bottom:8px">${esc(d.list.type)} · ${esc(d.list.warehouse)} · ${fmtDate(d.list.date)}${rkShow() ? " " + remarkBadge(rkShow()) : ""}</div>
     <div id="scanwrap" class="scanbox" style="display:none"><div id="reader"></div><div class="scanhint" id="shint">Starting camera…</div></div>
     <div id="card"></div><div id="queue"></div></main>`;
   renderCard();
@@ -436,8 +487,11 @@ function doPick() {
   toast("Picked ✓", "good");
   if (!P.order.length) { P.binDone = true; Scan.stop(); buzz([60, 40, 60]); } else Scan.resume(900);
   renderCard();
+  const lastOne = !P.order.length;
   P.queue = (P.queue || Promise.resolve()).then(() => api("pick", body)).then((r) => {
     if (r.listDone && S.P === P) { P.listDone = true; renderCard(); }
+    // Is remark ki saari lines ho gayi par bin mein dusre remark ka maal baaki hai: bin dusron ke liye chhod do
+    if (lastOne && !r.binDone) return api("bin-release", { id: body.id, idx: body.idx }).catch(() => {});
   }).catch((e) => {
     toast(e.message, "bad"); buzz([150, 70, 150]);
     if (S.P === P) { P.queue = null; openBin(P.d.bin.name); } // server ka sahi haal dobara lao
@@ -786,6 +840,7 @@ const act = {
       L.short = true; P.order.shift();
       document.getElementById("shortsheet").remove();
       if (r.binDone) { P.binDone = true; P.listDone = r.listDone; Scan.stop(); }
+      else if (!P.order.length) { P.binDone = true; Scan.stop(); api("bin-release", { id: P.d.list.id, idx: P.d.bin.idx }).catch(() => {}); }
       renderCard();
     } catch (e) { toast(e.message, "bad"); }
   },
