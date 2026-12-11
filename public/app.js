@@ -313,7 +313,7 @@ async function openBin(name) {
 /* ================= Pick screen ================= */
 function startPick(d) {
   const order = d.lines.filter((l) => l.picked < l.qty && !l.short).map((l) => l.i);
-  S.P = { d, lines: d.lines, queue: null, order, binDone: !order.length, listDone: false, manual: true, cam: false };
+  S.P = { d, lines: d.lines, queue: null, order, binDone: !order.length, listDone: false, manual: true, cam: false, skipped: new Set() };
   S.view = "pick"; clearTimer(); render(); window.scrollTo(0, 0);
 }
 const curLine = () => S.P.lines[S.P.order[0]];
@@ -362,14 +362,17 @@ function renderCard() {
       `<button class="btn line block" style="margin-top:14px" data-act="showmanual">Cannot scan? Enter manually</button>`}
     <button class="btn ghost block" style="margin-top:10px" data-act="${P.cam ? "stopcam" : "startcam"}">${P.cam ? "✖ Close camera" : "📷 Scan with camera"}</button>
     <div class="row" style="margin-top:10px">${P.cam ? `<button class="btn line sm" data-act="torch">🔦 Torch</button>` : ""}
-      ${P.order.length > 1 ? `<button class="btn line sm" data-act="skip">Skip (later)</button>` : ""}
+      <button class="btn line sm" data-act="skip">⏭ Skip (do later)</button>
       <button class="btn line sm" data-act="short" style="color:var(--bad)">Not found</button></div>
   </div>`;
-  q.innerHTML = `<h2>Items in this bin</h2><div class="queue card">${P.lines.map((l) => {
-    const isDone = l.picked >= l.qty || l.short;
-    const cur = !isDone && l.i === P.order[0];
-    return `<div class="${isDone ? "d" : ""}" ${isDone ? "" : `data-act="selectline" data-i="${l.i}" style="cursor:pointer"`}><span>${cur ? "▶ " : ""}${esc(l.sku)}${l.short ? " (short)" : ""}${l.remark ? " " + remarkBadge(l.remark) : ""}${l.name ? ` <span class="muted">· ${esc(l.name)}</span>` : ""}</span><span>${Math.min(l.picked, l.qty)}/${l.qty}</span></div>`;
-  }).join("")}</div>`;
+  const isDone = (l) => l.picked >= l.qty || l.short;
+  const row = (l, tag) => {
+    const d = isDone(l), cur = !d && l.i === P.order[0];
+    return `<div class="${d ? "d" : ""}" ${d ? "" : `data-act="selectline" data-i="${l.i}" style="cursor:pointer"`}><span>${cur ? "▶ " : ""}${esc(l.sku)}${l.short ? " (not found)" : ""}${l.remark ? " " + remarkBadge(l.remark) : ""}${tag ? ` <span class="chip partial">${tag}</span>` : ""}${l.name ? ` <span class="muted">· ${esc(l.name)}</span>` : ""}</span><span>${Math.min(l.picked, l.qty)}/${l.qty}</span></div>`;
+  };
+  const pend = P.lines.filter((l) => !isDone(l) && !P.skipped.has(l.i)), skp = P.lines.filter((l) => !isDone(l) && P.skipped.has(l.i)), dn = P.lines.filter(isDone);
+  const sec = (t, arr, tag) => arr.length ? `<h2 style="margin:14px 0 4px">${t} (${arr.length})</h2><div class="queue">${arr.map((l) => row(l, tag)).join("")}</div>` : "";
+  q.innerHTML = `<h2>Items in this bin</h2><div class="card" style="padding-top:2px">${sec("Pending", pend)}${sec("Skipped — still pending", skp, "Skipped")}${sec("Done / not found", dn)}</div>`;
   const mc = document.getElementById("mancode");
   if (mc) mc.addEventListener("keydown", (e) => { if (e.key === "Enter") act.manualgo(); });
 }
@@ -723,7 +726,7 @@ const act = {
   startcam() { const P = S.P; P.cam = true; document.getElementById("scanwrap").style.display = ""; renderCard(); startItemScanner(); },
   stopcam() { const P = S.P; if (!P) return; P.cam = false; Scan.stop(); const w = document.getElementById("scanwrap"); if (w) w.style.display = "none"; renderCard(); },
   closewrong() { document.getElementById("wrongsheet").remove(); Scan.resume(1500); },
-  selectline(el) { const i = parseInt(el.dataset.i, 10), P = S.P; P.order = [i, ...P.order.filter((x) => x !== i)]; renderCard(); window.scrollTo(0, 0); },
+  selectline(el) { const i = parseInt(el.dataset.i, 10), P = S.P; P.skipped.delete(i); P.order = [i, ...P.order.filter((x) => x !== i)]; renderCard(); window.scrollTo(0, 0); },
   photo() { openPhoto(); },
   closephoto() { const p = document.getElementById("photosheet"); if (p) p.remove(); },
   async login() {
@@ -756,7 +759,18 @@ const act = {
   torch() { Scan.toggleTorch(); },
   showmanual() { S.P.manual = true; renderCard(); const m = document.getElementById("mancode"); if (m) m.focus(); },
   manualgo() { const m = document.getElementById("mancode"); const v = m.value.trim(); if (!v) return toast("Enter SKU / barcode", "bad"); m.value = ""; onItemCode(v, "manual"); },
-  skip() { const P = S.P; P.order.push(P.order.shift()); renderCard(); },
+  skip() {
+    const P = S.P, i = P.order[0];
+    if (P.order.length < 2 || P.order.every((x) => x === i || P.skipped.has(x))) {
+      // koi aur item nahi bacha jise pehle karna ho
+      if (P.order.length < 2) return toast("This is the last pending item in this bin", "bad");
+    }
+    P.skipped.add(i);
+    // Skip kiye hue items peeche, baaki aage
+    P.order = [...P.order.filter((x) => !P.skipped.has(x)), ...P.order.filter((x) => P.skipped.has(x))];
+    renderCard(); window.scrollTo(0, 0);
+    toast("Skipped. It stays in Pending below.", "");
+  },
   short() {
     const L = curLine();
     const bg = document.createElement("div"); bg.className = "sheet-bg"; bg.id = "shortsheet";

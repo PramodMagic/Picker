@@ -31,6 +31,8 @@ const { chromium } = require("playwright");
   await p.fill("#binman", "a-01"); await p.click("[data-act=binmanual]");
   await p.waitForSelector(".sku");
   await shot("6-pick");
+  await p.click("[data-act=skip]"); await p.waitForSelector("text=Skipped — still pending"); await shot("6b-skipped");
+  await p.click("[data-act=selectline][data-i=\"0\"]");
   await p.fill("#mancode", "WRONG"); await p.click("[data-act=manualgo]");
   await p.waitForSelector("#wrongsheet"); await shot("7-wrong"); await p.click("[data-act=closewrong]");
   await p.fill("#mancode", "jeans-blu-32"); await p.click("[data-act=manualgo]"); await p.waitForSelector("#wrongsheet"); await p.click("[data-act=closewrong]");
