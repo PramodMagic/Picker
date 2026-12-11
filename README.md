@@ -10,7 +10,7 @@ Warehouse pick list tool: admin Excel upload karta hai, picker bin + product sca
 - SKU copy ho sakta hai, edit nahi
 - Bin ka status: Pending / Adhura / Close, koi aur pick kar raha ho to dikhta hai
 - Bin poora pick hone par close, poori list pick hone par auto-complete
-- Picker: warehouse ke baad Remark select karta hai (Vendor A / Vendor B / No remark / All remarks); phir list, bins aur pick screen par sirf usi remark ka data dikhta hai. File mein remark column na ho to selector nahi dikhta
+- Picker: warehouse -> pick list (India / DF) select karta hai; list ke andar Remark select karta hai (jaise Vendor A / Vendor B / No remark / All remarks); phir bins aur pick screen par sirf usi remark ka data dikhta hai. List mein ek hi (ya koi) remark ho to selector nahi dikhta
 - Admin: users, warehouses, types, image links, ek Excel report
 
 ## Deploy (GitHub + Upstash + Vercel)

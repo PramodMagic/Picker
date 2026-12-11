@@ -208,67 +208,20 @@ async function viewHome() {
   if (!whs.includes(wh)) wh = "";
   S.wh = wh;
   document.getElementById("whcard").innerHTML = `<div class="card"><label style="margin-top:0">Select your warehouse</label>
-    <select id="whsel"><option value="" ${wh ? "" : "selected"}>— Select warehouse —</option>${whs.map((w) => `<option value="${esc(w)}" ${w === wh ? "selected" : ""}>${esc(w)} (${info[w].open ? info[w].open + " open" : "no open list"})</option>`).join("")}</select></div><div id="rmcard"></div>`;
-  if (S.rk === undefined) S.rk = store.get("pl_rk") || "";
-  document.getElementById("whsel").onchange = (e) => { S.wh = e.target.value; store.set("pl_wh", S.wh); S.rk = ""; S.rkName = ""; store.del("pl_rk"); show(); };
-  const card = (x) => { const l = x.l; return `<button class="item" data-act="openlist" data-id="${l.id}">
-      <div class="t"><span>${esc(l.type)}</span><span class="chip ${x.done ? "done" : "partial"}">${x.done ? "Complete" : "Open"}</span></div>
-      ${x.badge ? `<div style="margin:4px 0">${x.badge}</div>` : ""}
-      <div class="muted">${fmtDate(l.date)} · ${x.bins} bins · ${x.units} units</div>
-      <div class="s"><div class="bar"><i style="width:${pct(x.picked, x.units)}%"></i></div>
-      <div class="muted" style="margin-top:4px">${x.picked}/${x.units} picked · ${x.doneBins}/${x.bins} bins closed</div></div></button>`; };
-  async function show() {
-    const box = document.getElementById("lists"), rc = document.getElementById("rmcard");
-    if (!S.wh) { rc.innerHTML = ""; box.innerHTML = `<p class="muted center">Select your warehouse to see its pick lists.</p>`; return; }
-    const whNow = S.wh, mine = lists.filter((l) => l.warehouse === whNow);
-    if (!mine.length) { rc.innerHTML = ""; box.innerHTML = `<p class="muted center">There is no open pick list for this warehouse.</p>`; return; }
-    box.innerHTML = `<p class="muted center">Loading…</p>`;
-    // Har list ka remark-wise hisaab
-    let stats = null;
-    try {
-      stats = {};
-      (await api("remarks", { warehouse: whNow })).lists.forEach((x) => (stats[x.id] = x.remarks.map((r) => ({ ...r, key: r.key === "" ? "__NONE__" : r.key }))));
-    } catch (e) { stats = null; }
-    if (S.wh !== whNow) return; // beech mein warehouse badal diya
-    const opts = new Map();
-    if (stats) mine.forEach((l) => (stats[l.id] || []).forEach((r) => {
-      const o = opts.get(r.key) || { key: r.key, name: r.key === "__NONE__" ? "No remark" : r.name, left: 0 };
-      if (l.status !== "completed") o.left += r.units - r.pickedUnits;
-      opts.set(r.key, o);
-    }));
-    const noRemarks = !opts.size || (opts.size === 1 && opts.has("__NONE__")); // file mein remark hi nahi -> selector nahi
-    const arr = [...opts.values()].sort((a, b) => (a.key === "__NONE__") - (b.key === "__NONE__") || a.name.localeCompare(b.name, undefined, { numeric: true }));
-    if (noRemarks) { S.rk = ""; S.rkName = ""; rc.innerHTML = ""; }
-    else {
-      if (arr.length === 1) S.rk = arr[0].key;
-      if (S.rk && S.rk !== "__ALL__" && !opts.has(S.rk)) S.rk = "";
-      S.rkName = S.rk && S.rk !== "__ALL__" ? opts.get(S.rk).name : "";
-      rc.innerHTML = `<div class="card"><label style="margin-top:0">Select remark</label>
-        <select id="rmsel"><option value="" ${S.rk ? "" : "selected"}>— Select remark —</option>
-        ${arr.length > 1 ? `<option value="__ALL__" ${S.rk === "__ALL__" ? "selected" : ""}>All remarks</option>` : ""}
-        ${arr.map((o) => `<option value="${esc(o.key)}" ${o.key === S.rk ? "selected" : ""}>${esc(o.name)} (${o.left ? o.left + " units left" : "all picked"})</option>`).join("")}</select></div>`;
-      document.getElementById("rmsel").onchange = (e) => {
-        S.rk = e.target.value; store.set("pl_rk", S.rk);
-        S.rkName = S.rk && S.rk !== "__ALL__" ? opts.get(S.rk).name : "";
-        drawLists();
-      };
-    }
-    function drawLists() {
-      if (!noRemarks && !S.rk) { box.innerHTML = `<p class="muted center">Select a remark to see its pick lists.</p>`; return; }
-      const all = noRemarks || S.rk === "__ALL__", rows = [];
-      mine.forEach((l) => {
-        const full = { l, units: l.totalUnits, bins: l.bins, picked: l.pickedUnits, doneBins: l.doneBins, done: l.status === "completed", badge: "" };
-        if (all) return rows.push(full);
-        const r = (stats[l.id] || []).find((x) => x.key === S.rk);
-        if (!r) return; // is list mein ye remark nahi hai
-        rows.push({ l, units: r.units, bins: r.bins, picked: r.pickedUnits, doneBins: r.doneBins, done: l.status === "completed" || r.doneBins === r.bins, badge: remarkBadge(S.rkName) });
-      });
-      const open = rows.filter((x) => !x.done), done = rows.filter((x) => x.done);
-      box.innerHTML =
-        (open.length ? `<h2>Choose a pick list</h2>${open.map(card).join("")}` : `<p class="muted center">There is no open pick list${all ? "" : " for this remark"} in this warehouse.</p>`) +
-        (done.length ? `<h2 style="margin-top:22px">Completed</h2>${done.map(card).join("")}` : "");
-    }
-    drawLists();
+    <select id="whsel"><option value="" ${wh ? "" : "selected"}>— Select warehouse —</option>${whs.map((w) => `<option value="${esc(w)}" ${w === wh ? "selected" : ""}>${esc(w)} (${info[w].open ? info[w].open + " open" : "no open list"})</option>`).join("")}</select></div>`;
+  document.getElementById("whsel").onchange = (e) => { S.wh = e.target.value; store.set("pl_wh", S.wh); show(); };
+  const card = (l) => `<button class="item" data-act="openlist" data-id="${l.id}">
+      <div class="t"><span>${esc(l.type)}</span><span class="chip ${l.status === "completed" ? "done" : "partial"}">${l.status === "completed" ? "Complete" : "Open"}</span></div>
+      <div class="muted">${fmtDate(l.date)} · ${l.bins} bins · ${l.totalUnits} units</div>
+      <div class="s"><div class="bar"><i style="width:${pct(l.pickedUnits, l.totalUnits)}%"></i></div>
+      <div class="muted" style="margin-top:4px">${l.pickedUnits}/${l.totalUnits} picked · ${l.doneBins}/${l.bins} bins closed</div></div></button>`;
+  function show() {
+    if (!S.wh) { document.getElementById("lists").innerHTML = `<p class="muted center">Select your warehouse to see its pick lists.</p>`; return; }
+    const mine = lists.filter((l) => l.warehouse === S.wh);
+    const open = mine.filter((l) => l.status !== "completed"), done = mine.filter((l) => l.status === "completed");
+    document.getElementById("lists").innerHTML =
+      (open.length ? `<h2>Choose a pick list</h2>${open.map(card).join("")}` : `<p class="muted center">There is no open pick list for this warehouse.</p>`) +
+      (done.length ? `<h2 style="margin-top:22px">Completed</h2>${done.map(card).join("")}` : "");
   }
   show();
 }
@@ -302,7 +255,17 @@ async function viewBins(keep) {
     S.timer = setInterval(() => viewBins(true), 15000);
   }
   let d;
-  try { d = await api("list", { id: S.listId, remark: rkSend() }); } catch (e) {
+  try {
+    const rs = isAdmin ? null : await api("remarks", { id: S.listId }).catch(() => null);
+    // is list ke remarks (sirf picker ke liye); sirf ek/koi nahi ho to selector nahi
+    const m = new Map();
+    if (rs && rs.lists[0]) rs.lists[0].remarks.forEach((r) => m.set(r.key === "" ? "__NONE__" : r.key, { key: r.key === "" ? "__NONE__" : r.key, name: r.key === "" ? "No remark" : r.name, left: r.units - r.pickedUnits }));
+    S.rkOpts = [...m.values()].sort((a, b) => (a.key === "__NONE__") - (b.key === "__NONE__") || a.name.localeCompare(b.name, undefined, { numeric: true }));
+    if (S.rkOpts.length < 2) S.rkOpts = [];
+    if (S.rk && S.rk !== "__ALL__" && !m.has(S.rk)) S.rk = "";
+    S.rkName = S.rk && S.rk !== "__ALL__" && m.has(S.rk) ? m.get(S.rk).name : "";
+    d = await api("list", { id: S.listId, remark: rkSend() });
+  } catch (e) {
     if (!keep) $app.innerHTML = `${topbar("Bins", true)}<main><div class="err">${esc(e.message)}</div></main>`;
     return;
   }
@@ -311,6 +274,7 @@ async function viewBins(keep) {
   const L = d.list, filter = S.binFilter || "";
   const bins = !filter ? [] : d.bins.filter((b) => (filter === "all" ? true : filter === "done" ? b.state === "done" : b.state !== "done"));
   const pendingBins = d.bins.filter((b) => b.state !== "done").length;
+  const needRk = !isAdmin && S.rkOpts.length > 0 && !S.rk;
   const remDone = !!rkShow() && d.bins.length > 0 && L.doneBins === d.bins.length;
   const keepFocus = document.activeElement && document.activeElement.id === "binman";
   $app.innerHTML = `${topbar(L.type, true)}<main>
@@ -320,7 +284,9 @@ async function viewBins(keep) {
       <div class="bar" style="margin-top:10px"><i style="width:${pct(L.pickedUnits, L.totalUnits)}%"></i></div>
       <div class="muted" style="margin-top:4px">${L.pickedUnits}/${L.totalUnits} units · ${L.doneBins}/${d.bins.length} bins closed</div>
     </div>
-    ${L.status === "completed" ? `<div class="card center"><div class="big-ok">🎉</div><b>Everything is picked. The pick list was completed automatically.</b></div>` : ""}
+    ${S.rkOpts.length ? `<div class="card"><label style="margin-top:0">Select remark</label><select id="rmsel"><option value="" ${S.rk ? "" : "selected"}>— Select remark —</option><option value="__ALL__" ${S.rk === "__ALL__" ? "selected" : ""}>All remarks</option>${S.rkOpts.map((o) => `<option value="${esc(o.key)}" ${o.key === S.rk ? "selected" : ""}>${esc(o.name)} (${o.left ? o.left + " units left" : "all picked"})</option>`).join("")}</select></div>` : ""}
+    ${needRk ? `<p class="muted center">Select a remark to see its bins.</p>` : ""}
+    ${needRk ? "" : `${L.status === "completed" ? `<div class="card center"><div class="big-ok">🎉</div><b>Everything is picked. The pick list was completed automatically.</b></div>` : ""}
     ${!isAdmin && L.status !== "completed" ? `<div class="card"><button class="btn block" data-act="scanbin">📷 Scan bin</button>
       <div class="row" style="margin-top:10px"><input id="binman" placeholder="Or type the bin name" autocapitalize="characters" autocomplete="off"><button class="btn ghost auto" data-act="binmanual">Open</button></div></div>` : ""}
     <div class="stats"><div class="stat"><b>${pendingBins}</b><span>Bins left</span></div><div class="stat"><b>${L.doneBins}</b><span>Bins closed</span></div><div class="stat"><b>${L.totalUnits - L.pickedUnits}</b><span>Units left</span></div></div>
@@ -330,8 +296,11 @@ async function viewBins(keep) {
       const chip = b.state === "done" ? `<span class="chip done">Closed ✓</span>` : b.busy && !b.mine ? `<span class="chip busy">${b.holder ? esc(b.holder) + " is picking" : "Someone is picking"}</span>` : b.state === "partial" ? `<span class="chip partial">Partial${b.mine ? " (yours)" : ""}</span>` : `<span class="chip pending">Pending</span>`;
       return `<button class="bin ${cls}" data-act="${isAdmin ? "noop" : "openbin"}" data-bin="${esc(b.name)}"><b>${esc(b.name)}</b><div class="m">${b.pickedUnits}/${b.units} units · ${b.doneLines}/${b.lines} items</div>${chip}</button>`;
     }).join("") || (filter ? `<p class="muted">No bins in this view.</p>` : "")}</div>
+    `}
     ${isAdmin ? `<div class="row" style="margin-top:16px"><button class="btn line" data-act="listreport" data-id="${L.id}">⬇ Report for this list</button><button class="btn bad auto" data-act="listdelete" data-id="${L.id}">Delete</button></div>` : ""}
   </main>`;
+  const rsel = document.getElementById("rmsel");
+  if (rsel) rsel.onchange = () => { S.rk = rsel.value; S.binFilter = ""; viewBins(true); };
   const bf = document.getElementById("binfilter"); if (bf) bf.onchange = () => { S.binFilter = bf.value; viewBins(true); };
   const bm = document.getElementById("binman");
   if (bm) { bm.addEventListener("keydown", (e) => { if (e.key === "Enter") act.binmanual(); }); if (keepFocus) bm.focus(); }
@@ -797,7 +766,7 @@ const act = {
     if (S.view === "bins") { S.binFilter = ""; return go(S.user.role === "admin" && S.groupId ? "group" : "home"); }
     if (S.view === "group") { S.groupId = null; return go("home"); }
   },
-  openlist(el) { S.binFilter = ""; if (S.view !== "group") S.groupId = null; go("bins", { listId: el.dataset.id }); },
+  openlist(el) { S.binFilter = ""; S.rk = ""; S.rkName = ""; S.rkOpts = []; if (S.view !== "group") S.groupId = null; go("bins", { listId: el.dataset.id }); },
   opengroup(el) { go("group", { groupId: el.dataset.id }); },
   async groupdel(el) {
     const r = S.uprows.find((x) => x.id === el.dataset.id);
