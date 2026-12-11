@@ -156,6 +156,7 @@ const Scan = {
 function render() {
   if (!S.user) { S.view = "login"; return viewLogin(); }
   if (S.view === "bins") return viewBins();
+  if (S.view === "group") return viewGroup();
   if (S.view === "pick") return viewPick();
   if (S.user.role === "admin") return viewAdmin();
   return viewHome();
@@ -220,6 +221,26 @@ async function viewHome() {
       (done.length ? `<h2 style="margin-top:22px">Completed</h2>${done.map(card).join("")}` : "");
   }
   show();
+}
+
+/* ================= Admin: ek upload ki sab warehouse ===== */
+async function viewGroup() {
+  const r = (S.uprows || []).find((x) => x.id === S.groupId);
+  if (!r) return go("home");
+  $app.innerHTML = `${topbar(r.type, true)}<main><p class="muted center">Loading…</p></main>`;
+  try {
+    const { lists } = await api("lists", {});
+    const mine = lists.filter((l) => r.ids.includes(l.id)).sort((a, b) => a.warehouse.localeCompare(b.warehouse, undefined, { numeric: true }));
+    $app.innerHTML = `${topbar(r.type, true)}<main>
+      <div class="card"><b>${esc(plNo(r))}</b> <span class="muted">· ${fmtDate(r.date)}</span>
+        <div class="muted" style="margin-top:4px">${r.pickedUnits}/${r.units} units · ${r.doneBins}/${r.bins} bins closed</div>
+        <div class="muted" style="font-size:12px">Uploaded by ${esc(r.uploadedBy)} · ${esc(fmtCreated(r.uploadedAt))}${r.fileName ? " · " + esc(r.fileName) : ""}</div>
+        <div class="bar" style="margin-top:8px"><i style="width:${pct(r.pickedUnits, r.units)}%"></i></div></div>
+      <h2>Warehouses in this upload</h2>
+      ${mine.map((l) => `<button class="item" data-act="openlist" data-id="${l.id}"><div class="t"><span>${esc(l.warehouse)}</span><span class="chip ${l.status === "completed" ? "done" : "partial"}">${l.status === "completed" ? "Completed" : "Open"}</span></div>
+        <div class="muted">${l.pickedUnits}/${l.totalUnits} units · ${l.doneBins}/${l.bins} bins closed</div><div class="s"><div class="bar"><i style="width:${pct(l.pickedUnits, l.totalUnits)}%"></i></div></div></button>`).join("")}
+      <button class="btn bad block" style="margin-top:14px" data-act="groupdel" data-id="${r.id}">🗑 Delete this whole upload</button></main>`;
+  } catch (e) { $app.innerHTML = `${topbar(r.type, true)}<main><div class="err">${esc(e.message)}</div></main>`; }
 }
 
 /* ================= Bins (pick list ke andar) ================= */
@@ -480,7 +501,8 @@ async function readFile(f) {
 }
 
 async function tabLists() {
-  const { lists } = await api("lists", {});
+  const rows = (await api("uploads", {})).rows.slice().reverse();
+  S.uprows = rows;
   const cfg = S.config;
   const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
   const mapSel = (k, label, optional) => `<div><label>${label}${optional ? " (optional)" : ""}</label><select data-map="${k}">${optional ? `<option value="-1">— none —</option>` : ""}${(U.rows ? U.rows[0] : []).map((h, i) => `<option value="${i}" ${U.map[k] === i ? "selected" : ""}>${esc(h || "Column " + (i + 1))}</option>`).join("")}</select></div>`;
@@ -500,10 +522,10 @@ async function tabLists() {
       <button class="btn block" style="margin-top:14px" data-act="uploadlist">Upload</button>` : ""}
     <div id="uerr"></div></div>
   <h2>All pick lists</h2>
-  ${lists.map((l) => `<button class="item" data-act="openlist" data-id="${l.id}"><div class="t"><span>${esc(l.type)} · ${esc(l.warehouse)}</span><span class="chip ${l.status === "completed" ? "done" : "partial"}">${l.status === "completed" ? "Complete" : "Open"}</span></div>
-    <div class="muted">${fmtDate(l.date)} · ${l.pickedUnits}/${l.totalUnits} units · ${l.doneBins}/${l.bins} bins closed</div>
-    <div class="muted" style="font-size:12px">Uploaded ${esc(l.uploadedBy || "")} · ${esc(IST(l.uploadedAt))}${l.fileName ? " · " + esc(l.fileName) : ""}</div>
-    <div class="s"><div class="bar"><i style="width:${pct(l.pickedUnits, l.totalUnits)}%"></i></div></div></button>`).join("") || `<p class="muted">No pick lists yet.</p>`}`;
+  ${rows.map((r) => `<button class="item" data-act="${r.ids.length > 1 ? "opengroup" : "openlist"}" data-id="${r.id}"><div class="t"><span>${esc(r.type)} · ${esc(r.warehouse)}</span><span class="chip ${r.status === "Completed" ? "done" : r.status === "Partial" ? "partial" : "pending"}">${r.status}</span></div>
+    <div class="muted">${fmtDate(r.date)} · ${r.pickedUnits}/${r.units} units · ${r.doneBins}/${r.bins} bins closed</div>
+    <div class="muted" style="font-size:12px">Uploaded by ${esc(r.uploadedBy || "")} · ${esc(fmtCreated(r.uploadedAt))}${r.fileName ? " · " + esc(r.fileName) : ""}</div>
+    <div class="s"><div class="bar"><i style="width:${pct(r.pickedUnits, r.units)}%"></i></div></div></button>`).join("") || `<p class="muted">No pick lists yet.</p>`}`;
   const f = document.getElementById("ufile");
   f.onchange = async () => {
     const file = f.files[0]; if (!file) return;
@@ -715,9 +737,16 @@ const act = {
   logout() { logout(); },
   back() {
     if (S.view === "pick") return leavePick();
-    if (S.view === "bins") { S.binFilter = ""; return go("home"); }
+    if (S.view === "bins") { S.binFilter = ""; return go(S.user.role === "admin" && S.groupId ? "group" : "home"); }
+    if (S.view === "group") { S.groupId = null; return go("home"); }
   },
-  openlist(el) { S.binFilter = ""; go("bins", { listId: el.dataset.id }); },
+  openlist(el) { S.binFilter = ""; if (S.view !== "group") S.groupId = null; go("bins", { listId: el.dataset.id }); },
+  opengroup(el) { go("group", { groupId: el.dataset.id }); },
+  async groupdel(el) {
+    const r = S.uprows.find((x) => x.id === el.dataset.id);
+    if (!confirm(`Delete this whole upload (${r.warehouse}, ${r.units} units, ${r.pickedUnits} picked)?\nAll ${r.ids.length} pick lists and their pick data will be deleted permanently.`)) return;
+    try { for (const id of r.ids) await api("list-delete", { id }); toast("Deleted", "good"); S.groupId = null; S.tab = "lists"; go("home"); } catch (e) { toast(e.message, "bad"); }
+  },
   binfilter(el) { S.binFilter = el.dataset.f; viewBins(true); },
   scanbin() { binScanSheet(); },
   closebinsheet() { closeBinSheet(); },
